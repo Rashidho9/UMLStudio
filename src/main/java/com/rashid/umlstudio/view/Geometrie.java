@@ -4,10 +4,13 @@ import java.util.ArrayList;
 import java.util.List;
 
 import com.rashid.umlstudio.model.Diagram;
+import com.rashid.umlstudio.model.Edge;
 import com.rashid.umlstudio.model.Node;
 
 /**
  * Reine Rechenlogik für die Zeichenfläche (ohne JavaFX, daher gut testbar).
+ *
+ * GEÄNDERT Schritt 12: Verbindungen können per Mausklick getroffen werden.
  */
 public final class Geometrie {
 
@@ -97,5 +100,52 @@ public final class Geometrie {
     /** Mittelpunkt eines Elements als {x, y}. */
     public static double[] mitte(Node n) {
         return new double[] { n.getX() + n.getW() / 2, n.getY() + n.getH() / 2 };
+    }
+
+    /** NEU Schritt 12: Klick-Toleranz für Verbindungen in Pixeln. */
+    public static final double VERBINDUNG_TOLERANZ = 5.0;
+
+    /**
+     * NEU Schritt 12: Kürzester Abstand des Punktes (px, py) zur Strecke
+     * von (ax, ay) nach (bx, by).
+     */
+    public static double abstandZurStrecke(double px, double py,
+            double ax, double ay, double bx, double by) {
+        double dx = bx - ax;
+        double dy = by - ay;
+        double laenge2 = dx * dx + dy * dy;
+        if (laenge2 == 0) {
+            return Math.hypot(px - ax, py - ay);   // Strecke ist nur ein Punkt
+        }
+        // Lotfußpunkt auf die Strecke begrenzen (t zwischen 0 und 1).
+        double t = ((px - ax) * dx + (py - ay) * dy) / laenge2;
+        t = Math.max(0, Math.min(1, t));
+        return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+    }
+
+    /**
+     * NEU Schritt 12: Findet die Verbindung unter dem Mauszeiger.
+     * Die Linie verläuft wie beim Zeichnen von Rand zu Rand der Elemente.
+     * Bei mehreren Treffern gewinnt die zuletzt gezeichnete (oberste).
+     *
+     * @return die getroffene Verbindung oder null
+     */
+    public static Edge verbindungTreffer(Diagram d, double px, double py) {
+        Edge beste = null;
+        for (Edge kante : d.getEdges()) {
+            Node quelle = d.node(kante.getSourceId()).orElse(null);
+            Node ziel = d.node(kante.getTargetId()).orElse(null);
+            if (quelle == null || ziel == null) {
+                continue;
+            }
+            double[] mq = mitte(quelle);
+            double[] mz = mitte(ziel);
+            double[] a = randpunkt(quelle, mz[0], mz[1]);
+            double[] b = randpunkt(ziel, mq[0], mq[1]);
+            if (abstandZurStrecke(px, py, a[0], a[1], b[0], b[1]) <= VERBINDUNG_TOLERANZ) {
+                beste = kante;
+            }
+        }
+        return beste;
     }
 }

@@ -44,6 +44,7 @@ import javafx.scene.control.MenuBar;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.SeparatorMenuItem;
+import javafx.scene.control.TextInputControl;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.image.WritableImage;
 import javafx.scene.input.KeyCode;
@@ -59,6 +60,7 @@ import javafx.util.Duration;
 /**
  * Hauptfenster mit Datei-Menü, Autosave, Undo/Redo, Modellprüfung und Export.
  * GEÄNDERT Schritt 11: Das Startbeispiel zeigt Attribute und Methoden.
+ * GEÄNDERT Schritt 12: Menü „Bearbeiten“ → „Löschen“ (Entf, zusätzlich Rücktaste).
  */
 public class UmlStudioApp extends Application {
 
@@ -83,6 +85,8 @@ public class UmlStudioApp extends Application {
     private DiagramView ansicht;
     private long autosaveVersion;
     private Timeline autosaveTimer;
+    /** NEU Schritt 12: Menüeintrag „Löschen“, wird je nach Auswahl gesperrt. */
+    private MenuItem loeschenEintrag;
 
     @Override
     public void start(Stage stage) {
@@ -171,7 +175,7 @@ public class UmlStudioApp extends Application {
         HBox leiste = new HBox(10,
                 rueckgaengig, wiederholen, pruefen,
                 new Label("Verbindungsart:"), art, verbinden,
-                new Label("Strg+Z / Strg+Y"));
+                new Label("Strg+Z / Strg+Y / Entf"));
         leiste.setPadding(new Insets(8));
 
         ScrollPane scroll = new ScrollPane(ansicht);
@@ -191,10 +195,12 @@ public class UmlStudioApp extends Application {
             eigenschaften.anzeigen(controller.getAusgewaehlt().orElse(null));
             rueckgaengig.setDisable(!controller.kannRueckgaengig());
             wiederholen.setDisable(!controller.kannWiederholen());
+            loeschenAktualisieren(); // NEU Schritt 12
             titelAktualisieren();
         });
         rueckgaengig.setDisable(true);
         wiederholen.setDisable(true);
+        loeschenAktualisieren(); // NEU Schritt 12
 
         wurzel.setCenter(arbeitsbereich);
 
@@ -247,7 +253,46 @@ public class UmlStudioApp extends Application {
         Menu export = new Menu("Export");
         export.getItems().addAll(png, svg);
 
-        return new MenuBar(datei, export);
+        // NEU Schritt 12: Bearbeiten → Löschen mit der Entf-Taste
+        loeschenEintrag = new MenuItem("Löschen");
+        loeschenEintrag.setAccelerator(new KeyCodeCombination(KeyCode.DELETE));
+        loeschenEintrag.setOnAction(e -> loeschen());
+        loeschenEintrag.setDisable(true);
+
+        Menu bearbeiten = new Menu("Bearbeiten");
+        bearbeiten.getItems().add(loeschenEintrag);
+        bearbeiten.setOnShowing(e -> loeschenAktualisieren());
+
+        return new MenuBar(datei, bearbeiten, export);
+    }
+
+    // ------------------------------------------------------------ Bearbeiten (NEU Schritt 12)
+
+    /**
+     * Löscht das ausgewählte Element (mit Kindern und Verbindungen) oder die
+     * ausgewählte Verbindung. Steht der Cursor in einem Textfeld, wird
+     * stattdessen nur dort ein Zeichen gelöscht – das Diagramm bleibt unberührt.
+     */
+    private void loeschen() {
+        if (textfeldHatFokus()) {
+            TextInputControl feld = (TextInputControl) stage.getScene().getFocusOwner();
+            feld.deleteNextChar(); // verhält sich wie Entf im Textfeld
+            return;
+        }
+        controller.loeschen();
+    }
+
+    /** Sperrt „Löschen“, wenn nichts ausgewählt ist. */
+    private void loeschenAktualisieren() {
+        if (loeschenEintrag != null && controller != null) {
+            loeschenEintrag.setDisable(!controller.kannLoeschen());
+        }
+    }
+
+    /** true, wenn gerade ein Textfeld oder Textbereich den Tastaturfokus hat. */
+    private boolean textfeldHatFokus() {
+        return stage != null && stage.getScene() != null
+                && stage.getScene().getFocusOwner() instanceof TextInputControl;
     }
 
     // ------------------------------------------------------------ Datei-Aktionen
@@ -469,8 +514,20 @@ public class UmlStudioApp extends Application {
         a.showAndWait();
     }
 
-    /** Bedient die Diagrammhistorie, auch wenn ein Textfeld aktiv ist. */
+    /**
+     * Bedient die Diagrammhistorie, auch wenn ein Textfeld aktiv ist.
+     * GEÄNDERT Schritt 12: Die Rücktaste löscht ebenfalls die Auswahl,
+     * aber nur, wenn kein Textfeld den Fokus hat.
+     */
     private void tastenkuerzel(KeyEvent e) {
+        if (e.getCode() == KeyCode.BACK_SPACE && !e.isControlDown()
+                && !e.isAltDown() && !e.isMetaDown() && !e.isShiftDown()) {
+            if (!textfeldHatFokus() && controller.kannLoeschen()) {
+                controller.loeschen();
+                e.consume();
+            }
+            return;
+        }
         if (!e.isControlDown() || e.isAltDown() || e.isMetaDown()) {
             return;
         }

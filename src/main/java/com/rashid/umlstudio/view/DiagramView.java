@@ -33,6 +33,10 @@ import javafx.scene.text.TextAlignment;
  * Verbinden funktioniert per Shift, rechter Maustaste oder Verbinden-Modus.
  *
  * GEÄNDERT Schritt 11: Klassen zeigen Attribute und Methoden in drei Abschnitten.
+ *
+ * GEÄNDERT Schritt 12: Verbindungen lassen sich anklicken (blau markiert),
+ * und ein Klick holt den Tastaturfokus auf die Zeichenfläche, damit die
+ * Entf-Taste das Diagramm erreicht und nicht ein Textfeld.
  */
 public class DiagramView extends Pane {
 
@@ -44,6 +48,8 @@ public class DiagramView extends Pane {
     private final Diagram diagram;
 
     private Node ausgewaehlt;
+    /** NEU Schritt 12: ausgewählte Verbindung (oder null). */
+    private Edge ausgewaehlteKante;
     private Node verbindungsStart;
     private double letzteX;
     private double letzteY;
@@ -83,21 +89,46 @@ public class DiagramView extends Pane {
         return ausgewaehlt;
     }
 
+    /** NEU Schritt 12: die ausgewählte Verbindung oder null. */
+    public Edge getAusgewaehlteKante() {
+        return ausgewaehlteKante;
+    }
+
     /**
      * Übernimmt die Auswahl aus dem Controller und zeichnet neu.
      * Ruft den Controller nicht erneut auf, damit keine Rückkopplung entsteht.
      */
     public void aktualisieren() {
         ausgewaehlt = controller.getAusgewaehlt().orElse(null);
+        ausgewaehlteKante = controller.getAusgewaehlteVerbindung().orElse(null); // NEU Schritt 12
         zeichnen();
     }
 
     // ------------------------------------------------------------------ Maus
 
     private void mausGedrueckt(MouseEvent e) {
-        Node n = Geometrie.treffer(diagram, e.getX(), e.getY());
+        // NEU Schritt 12: Fokus weg aus dem Eigenschaftsfeld, damit Entf hier ankommt.
+        requestFocus();
+
         boolean verbinden = e.isShiftDown()
                 || e.isSecondaryButtonDown() || verbindenModus;
+
+        // NEU Schritt 12: Eine angeklickte Linie wird ausgewählt (nicht beim Verbinden).
+        if (!verbinden) {
+            Edge kante = Geometrie.verbindungTreffer(diagram, e.getX(), e.getY());
+            if (kante != null) {
+                verbindungsStart = null;
+                startX = e.getX();
+                startY = e.getY();
+                letzteX = e.getX();
+                letzteY = e.getY();
+                controller.verbindungAuswaehlen(kante);
+                zeichnen();
+                return;
+            }
+        }
+
+        Node n = Geometrie.treffer(diagram, e.getX(), e.getY());
         verbindungsStart = (n != null && verbinden) ? n : null;
 
         startX = e.getX();
@@ -206,11 +237,14 @@ public class DiagramView extends Pane {
 
         // Auswahl kurz ausblenden, damit sie nicht blau im Bild erscheint.
         Node gemerkt = ausgewaehlt;
+        Edge gemerkteKante = ausgewaehlteKante; // NEU Schritt 12
         ausgewaehlt = null;
+        ausgewaehlteKante = null;
         try {
             inhaltZeichnen(g);
         } finally {
             ausgewaehlt = gemerkt;
+            ausgewaehlteKante = gemerkteKante;
             g.restore();
         }
 
@@ -329,8 +363,11 @@ public class DiagramView extends Pane {
         boolean gestrichelt = art.equals("realization")
                 || art.equals("dependency") || art.equals("note_link");
 
-        g.setStroke(Color.BLACK);
-        g.setLineWidth(1.2);
+        // GEÄNDERT Schritt 12: ausgewählte Verbindung blau und dicker.
+        boolean markiert = ausgewaehlteKante != null
+                && ausgewaehlteKante.getId().equals(kante.getId());
+        g.setStroke(markiert ? AUSWAHL : Color.BLACK);
+        g.setLineWidth(markiert ? 2.5 : 1.2);
         if (gestrichelt) {
             g.setLineDashes(6, 4);
         } else {

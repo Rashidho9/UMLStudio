@@ -19,6 +19,9 @@ import com.rashid.umlstudio.model.catalog.Catalog;
 /**
  * Vermittelt zwischen Oberfläche und Modell, ohne JavaFX zu benötigen.
  * Änderungen aus der Oberfläche werden hier als Befehle gespeichert.
+ *
+ * GEÄNDERT Schritt 12: Verbindungen können ausgewählt werden, und Elemente
+ * oder Verbindungen lassen sich als ein einziger Undo-Schritt löschen.
  */
 public class DocumentController {
 
@@ -26,6 +29,8 @@ public class DocumentController {
     private final CommandHistory history = new CommandHistory();
     private Runnable nachAenderung;
     private String ausgewaehltId;
+    /** NEU Schritt 12: ID der ausgewählten Verbindung (oder null). */
+    private String ausgewaehlteVerbindungId;
 
     private Node zugElement;
     private List<ElementStand> zugStart;
@@ -61,9 +66,43 @@ public class DocumentController {
                 ? Optional.empty() : diagram.node(ausgewaehltId);
     }
 
+    /**
+     * Wählt ein Element aus (null = nichts auswählen).
+     * GEÄNDERT Schritt 12: Eine ausgewählte Verbindung wird dabei abgewählt.
+     */
     public void auswaehlen(Node n) {
         ausgewaehltId = n == null ? null : n.getId();
+        ausgewaehlteVerbindungId = null;
         benachrichtigen();
+    }
+
+    /**
+     * NEU Schritt 12: Liefert die ausgewählte Verbindung.
+     * Ist gleichzeitig ein Element ausgewählt, hat das Element Vorrang
+     * und es wird keine Verbindung geliefert.
+     */
+    public Optional<Edge> getAusgewaehlteVerbindung() {
+        if (ausgewaehlteVerbindungId == null || getAusgewaehlt().isPresent()) {
+            return Optional.empty();
+        }
+        return diagram.getEdges().stream()
+                .filter(k -> k.getId().equals(ausgewaehlteVerbindungId))
+                .findFirst();
+    }
+
+    /**
+     * NEU Schritt 12: Wählt eine Verbindung aus (null = nichts auswählen).
+     * Ein ausgewähltes Element wird dabei abgewählt.
+     */
+    public void verbindungAuswaehlen(Edge kante) {
+        ausgewaehlteVerbindungId = kante == null ? null : kante.getId();
+        ausgewaehltId = null;
+        benachrichtigen();
+    }
+
+    /** NEU Schritt 12: true, wenn ein Element oder eine Verbindung ausgewählt ist. */
+    public boolean kannLoeschen() {
+        return getAusgewaehlt().isPresent() || getAusgewaehlteVerbindung().isPresent();
     }
 
     /** Während des Ziehens ist Undo gesperrt. */
@@ -80,11 +119,10 @@ public class DocumentController {
         if (!kannRueckgaengig()) {
             return;
         }
+        ausgewaehlteVerbindungId = null; // NEU Schritt 12: nur Löschen-Undo wählt sie neu aus
         history.rueckgaengig();
         version++; // NEU Schritt 9
-        if (ausgewaehltId != null && diagram.node(ausgewaehltId).isEmpty()) {
-            ausgewaehltId = null;
-        }
+        auswahlBereinigen(); // GEÄNDERT Schritt 12
         benachrichtigen();
     }
 
@@ -92,8 +130,10 @@ public class DocumentController {
         if (!kannWiederholen()) {
             return;
         }
+        ausgewaehlteVerbindungId = null; // NEU Schritt 12
         history.wiederholen();
         version++; // NEU Schritt 9
+        auswahlBereinigen(); // NEU Schritt 12
         benachrichtigen();
     }
 
@@ -217,7 +257,177 @@ public class DocumentController {
         benachrichtigen();
         return null;
     }
-    
+
+    // ------------------------------------------------------- NEU Schritt 12
+
+    /**
+     * Löscht die aktuelle Auswahl: zuerst ein ausgewähltes Element,
+     * sonst eine ausgewählte Verbindung. Ohne Auswahl passiert nichts
+     * und es entsteht kein Eintrag in der Undo-Historie.
+     *
+     * @return true, wenn etwas gelöscht wurde
+     */
+    public boolean loeschen() {
+        zugZuerstBeenden();
+        Optional<Node> element = getAusgewaehlt();
+        if (element.isPresent()) {
+            return elementLoeschen(element.get());
+        }
+        Optional<Edge> kante = getAusgewaehlteVerbindung();
+        if (kante.isPresent()) {
+            return verbindungLoeschen(kante.get());
+        }
+        return false;
+    }
+
+    /**
+     * Löscht ein Element samt allen enthaltenen Elementen (Kinder, Enkel, ...)
+     * und allen Verbindungen, die eines davon berühren – als EIN Undo-Schritt.
+     * Rückgängig stellt dieselben Objekte (gleiche IDs) an ihren alten
+     * Listenpositionen wieder her.
+     *
+     * @param element das zu löschende Element
+     * @return true, wenn gelöscht wurde; false, wenn es nicht im Diagramm liegt
+     */
+    public boolean elementLoeschen(Node element) {
+        if (element == null || diagram.node(element.getId()).isEmpty()) {
+            return false;
+        }
+        zugZuerstBeenden();
+
+        List<String> ids = new ArrayList<>();
+        ids.add(element.getId());
+        ids.addAll(diagram.descendants(element.getId()));
+
+        List<Node> knoten = new ArrayList<>();
+        for (Node n : diagram.getNodes()) {
+            if (ids.contains(n.getId())) {
+                knoten.add(n);
+            }
+        }
+        List<Edge> kanten = diagram.edgesOf(ids);
+
+        Loeschung loeschung = new Loeschung(diagram, knoten, kanten);
+        String id = element.getId();
+        Command befehl = new Command("Element löschen",
+                () -> {
+                    loeschung.entfernen();
+                    ausgewaehltId = null;
+                    ausgewaehlteVerbindungId = null;
+                },
+                () -> {
+                    loeschung.einfuegen();
+                    ausgewaehltId = id;
+                    ausgewaehlteVerbindungId = null;
+                });
+        history.ausfuehren(befehl);
+        version++;
+        benachrichtigen();
+        return true;
+    }
+
+    /**
+     * Löscht nur eine Verbindung; die Elemente bleiben erhalten.
+     *
+     * @param kante die zu löschende Verbindung
+     * @return true, wenn gelöscht wurde; false, wenn sie nicht im Diagramm liegt
+     */
+    public boolean verbindungLoeschen(Edge kante) {
+        if (kante == null || !diagram.getEdges().contains(kante)) {
+            return false;
+        }
+        zugZuerstBeenden();
+        Loeschung loeschung = new Loeschung(diagram, List.of(), List.of(kante));
+        String id = kante.getId();
+        Command befehl = new Command("Verbindung löschen",
+                () -> {
+                    loeschung.entfernen();
+                    ausgewaehltId = null;
+                    ausgewaehlteVerbindungId = null;
+                },
+                () -> {
+                    loeschung.einfuegen();
+                    ausgewaehltId = null;
+                    ausgewaehlteVerbindungId = id;
+                });
+        history.ausfuehren(befehl);
+        version++;
+        benachrichtigen();
+        return true;
+    }
+
+    /** Entfernt Auswahl-IDs, deren Element bzw. Verbindung nicht mehr existiert. */
+    private void auswahlBereinigen() {
+        if (ausgewaehltId != null && diagram.node(ausgewaehltId).isEmpty()) {
+            ausgewaehltId = null;
+        }
+        if (ausgewaehlteVerbindungId != null && diagram.getEdges().stream()
+                .noneMatch(k -> k.getId().equals(ausgewaehlteVerbindungId))) {
+            ausgewaehlteVerbindungId = null;
+        }
+    }
+
+    /**
+     * NEU Schritt 12: Merkt sich gelöschte Elemente und Verbindungen mit ihren
+     * ursprünglichen Positionen in den Listen, damit Undo die alte
+     * Reihenfolge (und damit die Zeichenreihenfolge) exakt wiederherstellt.
+     */
+    private static final class Loeschung {
+
+        private final Diagram diagram;
+        private final List<Node> knoten;
+        private final List<Integer> knotenPos = new ArrayList<>();
+        private final List<Edge> kanten;
+        private final List<Integer> kantenPos = new ArrayList<>();
+
+        /**
+         * @param diagram betroffenes Diagramm
+         * @param knoten  zu löschende Elemente in Listenreihenfolge
+         * @param kanten  zu löschende Verbindungen in Listenreihenfolge
+         */
+        Loeschung(Diagram diagram, List<Node> knoten, List<Edge> kanten) {
+            this.diagram = diagram;
+            this.knoten = new ArrayList<>(knoten);
+            this.kanten = new ArrayList<>(kanten);
+            // Positionen aufsteigend merken (Listen sind bereits in dieser Reihenfolge).
+            for (Node n : this.knoten) {
+                knotenPos.add(diagram.getNodes().indexOf(n));
+            }
+            for (Edge k : this.kanten) {
+                kantenPos.add(diagram.getEdges().indexOf(k));
+            }
+        }
+
+        /** Entfernt erst die Verbindungen, dann die Elemente. */
+        void entfernen() {
+            diagram.getEdges().removeAll(kanten);
+            diagram.getNodes().removeAll(knoten);
+        }
+
+        /**
+         * Fügt erst die Elemente, dann die Verbindungen wieder ein.
+         * Aufsteigendes Einfügen an den alten Positionen ergibt genau
+         * die ursprüngliche Reihenfolge.
+         */
+        void einfuegen() {
+            for (int i = 0; i < knoten.size(); i++) {
+                Node n = knoten.get(i);
+                if (!diagram.getNodes().contains(n)) {
+                    int pos = Math.min(Math.max(knotenPos.get(i), 0), diagram.getNodes().size());
+                    diagram.getNodes().add(pos, n);
+                }
+            }
+            for (int i = 0; i < kanten.size(); i++) {
+                Edge k = kanten.get(i);
+                if (!diagram.getEdges().contains(k)) {
+                    int pos = Math.min(Math.max(kantenPos.get(i), 0), diagram.getEdges().size());
+                    diagram.getEdges().add(pos, k);
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ Ziehen mit der Maus
 
     /** Speichert den Ausgangszustand von Element und Nachkommen. */
     public void zugBeginnen(Node element) {
