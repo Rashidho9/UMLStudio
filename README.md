@@ -41,6 +41,22 @@ ein Diagramm machen und beides sicher abgleichen.
    - Multiplizität `*` oder `1..*` am Ziel bedeutet: im Code wird daraus eine Liste (`List<Ziel>`).
    - Die Rolle wird zum Feldnamen. Ohne Rolle heißt das Feld wie die Zielklasse (klein geschrieben).
 
+### Zoom und Übersicht
+Bei einem großen Diagramm (zum Beispiel nach dem Import) kannst du die Ansicht vergrößern
+und verkleinern. Das ändert nur die Darstellung, nicht die gespeicherten Positionen
+und nicht den Export als PNG oder SVG (der bleibt immer bei 100 %).
+
+- **Strg+Mausrad:** Zoom um die Mausposition (10 % bis 400 %)
+- **Strg++** oder **Strg+=:** Vergrößern
+- **Strg+−:** Verkleinern
+- **Strg+1:** 100 % (normale Größe)
+- **Strg+0:** Ganzes Diagramm einpassen
+- **Bildlaufleisten**, **mittlere Maustaste ziehen** oder **Leertaste und ziehen:** Verschieben
+- Das normale Mausrad (ohne Strg) bewegt den sichtbaren Ausschnitt
+
+Die gleichen Befehle stehen im Menü **Ansicht** und als Knöpfe in der Leiste
+(mit der aktuellen Prozentanzeige).
+
 ### Menü „Code“
 1. **Java-Code erzeugen …**
    Den **Projektordner** wählen (z. B. einen leeren Ordner im Eclipse-Workspace),

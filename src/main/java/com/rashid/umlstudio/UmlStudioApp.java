@@ -21,12 +21,13 @@ import com.rashid.umlstudio.model.catalog.Catalog;
 import com.rashid.umlstudio.persistence.Autosave;
 import com.rashid.umlstudio.persistence.ProjectStore;
 import com.rashid.umlstudio.persistence.ProjektDateiException;
+import com.rashid.umlstudio.view.AnsichtZoom;
+import com.rashid.umlstudio.view.CodeDialoge;
 import com.rashid.umlstudio.view.DiagramView;
 import com.rashid.umlstudio.view.EigenschaftenPanel;
 import com.rashid.umlstudio.view.Palette;
 import com.rashid.umlstudio.view.PruefDialog;
 import com.rashid.umlstudio.view.VerbindungPanel;
-import com.rashid.umlstudio.view.CodeDialoge;
 import com.rashid.umlstudio.code.CodeAbgleich;
 import com.rashid.umlstudio.code.CodeLeser;
 import com.rashid.umlstudio.code.DiagrammBauer;
@@ -57,11 +58,13 @@ import javafx.scene.control.ScrollPane;
 import javafx.scene.control.SeparatorMenuItem;
 import javafx.scene.control.TextInputControl;
 import javafx.scene.control.ToggleButton;
+import javafx.scene.control.Tooltip;
 import javafx.scene.image.WritableImage;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyCodeCombination;
 import javafx.scene.input.KeyCombination;
 import javafx.scene.input.KeyEvent;
+import javafx.scene.input.ScrollEvent;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.stage.FileChooser;
@@ -74,6 +77,7 @@ import javafx.util.Duration;
  * GEÄNDERT Schritt 12: Menü „Bearbeiten“ → „Löschen“ (Entf, zusätzlich Rücktaste).
  * NEU (UML-Code-Abgleich): Menü „Code“ mit Java-Code erzeugen, Import aus Java-Code
  * und sicherem Abgleich; Eigenschaften für Verbindungen (Multiplizität, Rolle).
+ * NEU: Menü „Ansicht“ mit Zoom, Einpassen und Verschieben der Zeichenfläche.
  */
 public class UmlStudioApp extends Application {
 
@@ -102,6 +106,9 @@ public class UmlStudioApp extends Application {
     private MenuItem loeschenEintrag;
     /** NEU: zuletzt gewählter Ordner für die Code-Funktionen. */
     private Path letzterCodeOrdner;
+    /** NEU: Bildlauf der Zeichenfläche, für Zoom und Verschieben. */
+    private ScrollPane diagrammScroll;
+    private Label zoomAnzeige;
 
     @Override
     public void start(Stage stage) {
@@ -136,6 +143,7 @@ public class UmlStudioApp extends Application {
         // 2. Fenster aufbauen
         Scene szene = new Scene(wurzel, 1250, 750);
         szene.addEventFilter(KeyEvent.KEY_PRESSED, this::tastenkuerzel);
+        szene.addEventFilter(KeyEvent.KEY_RELEASED, this::tasteLosgelassen);
         stage.setScene(szene);
         stage.setOnCloseRequest(e -> {
             if (aenderungenKlaeren()) {
@@ -195,15 +203,70 @@ public class UmlStudioApp extends Application {
                 new Label("Strg+Z / Strg+Y / Entf"));
         leiste.setPadding(new Insets(8));
 
-        ScrollPane scroll = new ScrollPane(ansicht);
-        scroll.setFitToWidth(true);
-        scroll.setFitToHeight(true);
-        scroll.setPannable(false);
+        Button zoomPlus = new Button("+");
+        zoomPlus.setTooltip(new Tooltip("Vergrößern (Strg++)"));
+        zoomPlus.setOnAction(e -> zoomVergroessern());
+        Button zoomMinus = new Button("−");
+        zoomMinus.setTooltip(new Tooltip("Verkleinern (Strg+−)"));
+        zoomMinus.setOnAction(e -> zoomVerkleinern());
+        Button zoomHundert = new Button("100 %");
+        zoomHundert.setTooltip(new Tooltip("Normale Größe (Strg+1)"));
+        zoomHundert.setOnAction(e -> zoomHundert());
+        Button zoomEinpassen = new Button("Einpassen");
+        zoomEinpassen.setTooltip(new Tooltip("Ganzes Diagramm einpassen (Strg+0)"));
+        zoomEinpassen.setOnAction(e -> zoomEinpassen());
+        zoomAnzeige = new Label(AnsichtZoom.prozentText(ansicht.getZoom()));
+        zoomAnzeige.setMinWidth(50);
+        leiste.getChildren().addAll(zoomPlus, zoomMinus, zoomHundert, zoomEinpassen, zoomAnzeige,
+                new Label("Strg+Mausrad: Zoom, Leertaste oder mittlere Maustaste: Verschieben"));
+
+        diagrammScroll = new ScrollPane(ansicht);
+        diagrammScroll.setFitToWidth(false);
+        diagrammScroll.setFitToHeight(false);
+        diagrammScroll.setPannable(false);
+        diagrammScroll.addEventFilter(ScrollEvent.SCROLL, e -> {
+            if (!e.isControlDown()) {
+                return;
+            }
+            e.consume();
+            ansicht.zoomUmSzene(e.getSceneX(), e.getSceneY(), e.getDeltaY());
+        });
+        ansicht.setAusschnitt(new DiagramView.BildAusschnitt() {
+            @Override
+            public double fensterBreite() {
+                return Math.max(0, diagrammScroll.getViewportBounds().getWidth());
+            }
+
+            @Override
+            public double fensterHoehe() {
+                return Math.max(0, diagrammScroll.getViewportBounds().getHeight());
+            }
+
+            @Override
+            public double scrollX() {
+                return scrollPixel(true);
+            }
+
+            @Override
+            public double scrollY() {
+                return scrollPixel(false);
+            }
+
+            @Override
+            public void scrollSetzen(double x, double y) {
+                diagrammScroll.layout();
+                diagrammScroll.setHvalue(AnsichtZoom.scrollWert(x,
+                        inhaltMass(true), fensterBreite()));
+                diagrammScroll.setVvalue(AnsichtZoom.scrollWert(y,
+                        inhaltMass(false), fensterHoehe()));
+            }
+        });
+        ansicht.setNachZoom(() -> zoomAnzeige.setText(AnsichtZoom.prozentText(ansicht.getZoom())));
 
         BorderPane arbeitsbereich = new BorderPane();
         arbeitsbereich.setTop(leiste);
         arbeitsbereich.setLeft(palette);
-        arbeitsbereich.setCenter(scroll);
+        arbeitsbereich.setCenter(diagrammScroll);
         // NEU: rechts Element- und Verbindungseigenschaften untereinander, mit Bildlaufleiste
         VBox rechts = new VBox(eigenschaften, verbindung);
         ScrollPane rechtsScroll = new ScrollPane(rechts);
@@ -214,6 +277,7 @@ public class UmlStudioApp extends Application {
 
         // Alle Ansichten werden zentral nach einer Änderung aktualisiert.
         controller.setNachAenderung(() -> {
+            ansichtGroesseAnpassen(controller.getDiagram());
             ansicht.aktualisieren();
             eigenschaften.anzeigen(controller.getAusgewaehlt().orElse(null));
             verbindung.anzeigen(controller.getAusgewaehlteVerbindung().orElse(null)); // NEU
@@ -287,6 +351,21 @@ public class UmlStudioApp extends Application {
         bearbeiten.getItems().add(loeschenEintrag);
         bearbeiten.setOnShowing(e -> loeschenAktualisieren());
 
+        MenuItem vergroessern = new MenuItem("Vergrößern");
+        vergroessern.setAccelerator(new KeyCodeCombination(KeyCode.PLUS, KeyCombination.SHORTCUT_DOWN));
+        vergroessern.setOnAction(e -> zoomVergroessern());
+        MenuItem verkleinern = new MenuItem("Verkleinern");
+        verkleinern.setAccelerator(new KeyCodeCombination(KeyCode.MINUS, KeyCombination.SHORTCUT_DOWN));
+        verkleinern.setOnAction(e -> zoomVerkleinern());
+        MenuItem hundert = new MenuItem("100 %");
+        hundert.setAccelerator(new KeyCodeCombination(KeyCode.DIGIT1, KeyCombination.SHORTCUT_DOWN));
+        hundert.setOnAction(e -> zoomHundert());
+        MenuItem einpassen = new MenuItem("Ganzes Diagramm einpassen");
+        einpassen.setAccelerator(new KeyCodeCombination(KeyCode.DIGIT0, KeyCombination.SHORTCUT_DOWN));
+        einpassen.setOnAction(e -> zoomEinpassen());
+        Menu ansichtMenue = new Menu("Ansicht");
+        ansichtMenue.getItems().addAll(vergroessern, verkleinern, hundert, einpassen);
+
         // NEU (UML-Code-Abgleich): Menü „Code“
         MenuItem erzeugen = new MenuItem("Java-Code erzeugen …");
         erzeugen.setOnAction(e -> codeErzeugen());
@@ -300,7 +379,7 @@ public class UmlStudioApp extends Application {
         Menu code = new Menu("Code");
         code.getItems().addAll(erzeugen, importieren, abgleichen, new SeparatorMenuItem(), anleitung);
 
-        return new MenuBar(datei, bearbeiten, export, code);
+        return new MenuBar(datei, bearbeiten, ansichtMenue, export, code);
     }
 
     // ------------------------------------------------------------ Code (NEU: UML <-> Java)
@@ -445,8 +524,46 @@ public class UmlStudioApp extends Application {
             breite = Math.max(breite, n.getX() + n.getW() + 80);
             hoehe = Math.max(hoehe, n.getY() + n.getH() + 80);
         }
-        ansicht.setMinSize(breite, hoehe);
-        ansicht.setPrefSize(breite, hoehe);
+        ansicht.setLogischeGroesse(breite, hoehe);
+    }
+
+    private double inhaltMass(boolean waagerecht) {
+        return waagerecht
+                ? Math.max(ansicht.getPrefWidth(), ansicht.getWidth())
+                : Math.max(ansicht.getPrefHeight(), ansicht.getHeight());
+    }
+
+    private double scrollPixel(boolean waagerecht) {
+        double inhalt = inhaltMass(waagerecht);
+        double fenster = waagerecht
+                ? diagrammScroll.getViewportBounds().getWidth()
+                : diagrammScroll.getViewportBounds().getHeight();
+        double wert = waagerecht ? diagrammScroll.getHvalue() : diagrammScroll.getVvalue();
+        return wert * Math.max(0, inhalt - Math.max(0, fenster));
+    }
+
+    private void zoomVergroessern() {
+        if (ansicht != null) {
+            ansicht.zoomSchrittUmMitte(true);
+        }
+    }
+
+    private void zoomVerkleinern() {
+        if (ansicht != null) {
+            ansicht.zoomSchrittUmMitte(false);
+        }
+    }
+
+    private void zoomHundert() {
+        if (ansicht != null) {
+            ansicht.zoomHundert();
+        }
+    }
+
+    private void zoomEinpassen() {
+        if (ansicht != null && controller != null) {
+            ansicht.einpassen(controller.getDiagram());
+        }
     }
 
     // ------------------------------------------------------------ Bearbeiten (NEU Schritt 12)
@@ -703,6 +820,14 @@ public class UmlStudioApp extends Application {
      * aber nur, wenn kein Textfeld den Fokus hat.
      */
     private void tastenkuerzel(KeyEvent e) {
+        if (e.getCode() == KeyCode.SPACE && !e.isControlDown()
+                && !e.isAltDown() && !e.isMetaDown()) {
+            if (!textfeldHatFokus() && ansicht != null) {
+                ansicht.setVerschiebenModus(true);
+                e.consume();
+            }
+            return;
+        }
         if (e.getCode() == KeyCode.BACK_SPACE && !e.isControlDown()
                 && !e.isAltDown() && !e.isMetaDown() && !e.isShiftDown()) {
             if (!textfeldHatFokus() && controller.kannLoeschen()) {
@@ -723,6 +848,26 @@ public class UmlStudioApp extends Application {
         } else if (e.getCode() == KeyCode.Y) {
             controller.wiederholen();
             e.consume();
+        } else if (e.getCode() == KeyCode.PLUS || e.getCode() == KeyCode.ADD
+                || e.getCode() == KeyCode.EQUALS) {
+            zoomVergroessern();
+            e.consume();
+        } else if (e.getCode() == KeyCode.MINUS || e.getCode() == KeyCode.SUBTRACT) {
+            zoomVerkleinern();
+            e.consume();
+        } else if (e.getCode() == KeyCode.DIGIT0 || e.getCode() == KeyCode.NUMPAD0) {
+            zoomEinpassen();
+            e.consume();
+        } else if (e.getCode() == KeyCode.DIGIT1 || e.getCode() == KeyCode.NUMPAD1) {
+            zoomHundert();
+            e.consume();
+        }
+    }
+
+    /** Beendet den Verschieben-Modus, wenn die Leertaste losgelassen wird. */
+    private void tasteLosgelassen(KeyEvent e) {
+        if (e.getCode() == KeyCode.SPACE && ansicht != null) {
+            ansicht.setVerschiebenModus(false);
         }
     }
 

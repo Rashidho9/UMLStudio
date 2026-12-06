@@ -18,7 +18,10 @@ import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.image.Image;
 import javafx.scene.image.WritableImage;
 import javafx.scene.image.WritablePixelFormat;
+import javafx.scene.Cursor;
+import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
+import javafx.scene.input.ScrollEvent;
 import javafx.scene.layout.Pane;
 import javafx.scene.paint.Color;
 import javafx.scene.text.Font;
@@ -38,8 +41,23 @@ import javafx.scene.text.TextAlignment;
  * GEÄNDERT Schritt 12: Verbindungen lassen sich anklicken (blau markiert),
  * und ein Klick holt den Tastaturfokus auf die Zeichenfläche, damit die
  * Entf-Taste das Diagramm erreicht und nicht ein Textfeld.
+ *
+ * NEU: Zoom und Verschieben betreffen nur die Ansicht. Mauskoordinaten
+ * werden in Diagrammkoordinaten umgerechnet, der Export bleibt bei 100 %.
  */
 public class DiagramView extends Pane {
+
+    /**
+     * Sichtbarer Ausschnitt (ScrollPane) für Zoom um einen Punkt
+     * und für das Verschieben mit der mittleren Maustaste.
+     */
+    public interface BildAusschnitt {
+        double fensterBreite();
+        double fensterHoehe();
+        double scrollX();
+        double scrollY();
+        void scrollSetzen(double x, double y);
+    }
 
     private static final Color AUSWAHL = Color.web("#1e88e5");
     private static final double PFEIL = 14;
@@ -59,6 +77,19 @@ public class DiagramView extends Pane {
     private String verbindungsart = "association";
     private boolean verbindenModus = false;
 
+    private double zoom = AnsichtZoom.NORMAL;
+    private double logischeBreite = 1100;
+    private double logischeHoehe = 750;
+    private BildAusschnitt ausschnitt;
+    private Runnable nachZoom;
+    /** true, solange die Leertaste gehalten wird. */
+    private boolean verschiebenModus;
+    private boolean verschiebeZug;
+    private double panStartBildschirmX;
+    private double panStartBildschirmY;
+    private double panStartScrollX;
+    private double panStartScrollY;
+
     /** Erstellt die Zeichenfläche für das Diagramm des Controllers. */
     public DiagramView(DocumentController controller) {
         this.controller = controller;
@@ -74,6 +105,142 @@ public class DiagramView extends Pane {
         canvas.setOnMousePressed(this::mausGedrueckt);
         canvas.setOnMouseDragged(this::mausGezogen);
         canvas.setOnMouseReleased(this::mausLosgelassen);
+        canvas.setFocusTraversable(true);
+    }
+
+    /** Verbindet die Zeichenfläche mit dem sichtbaren Ausschnitt. */
+    public void setAusschnitt(BildAusschnitt ausschnitt) {
+        this.ausschnitt = ausschnitt;
+    }
+
+    /** Wird nach jeder Zoom-Änderung aufgerufen (z. B. für die Prozentanzeige). */
+    public void setNachZoom(Runnable nachZoom) {
+        this.nachZoom = nachZoom;
+    }
+
+    public double getZoom() {
+        return zoom;
+    }
+
+    /**
+     * Setzt die Größe der Zeichenfläche in Diagramm-Pixeln
+     * (vor dem Zoom). Der sichtbare Canvas wird daraus und dem Zoom berechnet.
+     */
+    public void setLogischeGroesse(double breite, double hoehe) {
+        this.logischeBreite = Math.max(1, breite);
+        this.logischeHoehe = Math.max(1, hoehe);
+        groesseAnwenden();
+    }
+
+    /** Hält die Leertaste den Verschieben-Modus. */
+    public void setVerschiebenModus(boolean an) {
+        this.verschiebenModus = an;
+        if (verschiebeZug) {
+            return;
+        }
+        canvas.setCursor(an ? Cursor.OPEN_HAND : Cursor.DEFAULT);
+    }
+
+    /** Zoom auf einen festen Wert, ohne den Ausschnitt zu verschieben. */
+    public void zoomSetzen(double neu) {
+        double begrenzt = AnsichtZoom.begrenzen(neu);
+        if (begrenzt == zoom) {
+            if (nachZoom != null) {
+                nachZoom.run();
+            }
+            return;
+        }
+        zoom = begrenzt;
+        groesseAnwenden();
+        zeichnen();
+        if (nachZoom != null) {
+            nachZoom.run();
+        }
+    }
+
+    /**
+     * Setzt den Zoom so, dass der Diagrammpunkt unter der Canvas-Position
+     * an derselben Stelle im Fenster bleibt.
+     */
+    public void zoomAufPunkt(double neu, double canvasX, double canvasY) {
+        double alt = zoom;
+        neu = AnsichtZoom.begrenzen(neu);
+        if (neu == alt) {
+            return;
+        }
+        double dx = AnsichtZoom.nachDiagramm(canvasX, alt);
+        double dy = AnsichtZoom.nachDiagramm(canvasY, alt);
+        double mausX = canvasX;
+        double mausY = canvasY;
+        if (ausschnitt != null) {
+            mausX = canvasX - ausschnitt.scrollX();
+            mausY = canvasY - ausschnitt.scrollY();
+        }
+        zoomSetzen(neu);
+        if (ausschnitt != null) {
+            ausschnitt.scrollSetzen(
+                    AnsichtZoom.scrollNachZoom(dx, neu, mausX),
+                    AnsichtZoom.scrollNachZoom(dy, neu, mausY));
+        }
+    }
+
+    /** Zoom um eine Position in Szenen-Koordinaten (Mausrad). */
+    public void zoomUmSzene(double szeneX, double szeneY, double deltaY) {
+        var lokal = canvas.sceneToLocal(szeneX, szeneY);
+        zoomAufPunkt(AnsichtZoom.radFaktor(zoom, deltaY), lokal.getX(), lokal.getY());
+    }
+
+    /** Zoom-Schritt um die Mitte des sichtbaren Fensters. */
+    public void zoomSchrittUmMitte(boolean vergroessern) {
+        double neu = vergroessern ? AnsichtZoom.vergroessern(zoom) : AnsichtZoom.verkleinern(zoom);
+        zoomAufPunkt(neu, mitteCanvasX(), mitteCanvasY());
+    }
+
+    /** 100 %, der bisherige Mittelpunkt bleibt in der Mitte. */
+    public void zoomHundert() {
+        zoomAufPunkt(AnsichtZoom.NORMAL, mitteCanvasX(), mitteCanvasY());
+    }
+
+    /** Passt das ganze Diagramm in das Fenster ein. */
+    public void einpassen(Diagram d) {
+        if (ausschnitt == null || d == null || ausschnitt.fensterBreite() <= 0) {
+            zoomSetzen(AnsichtZoom.NORMAL);
+            return;
+        }
+        var bereich = ExportBereich.berechnen(d, AnsichtZoom.EINPASS_RAND);
+        double z = AnsichtZoom.einpassen(bereich.breite(), bereich.hoehe(),
+                ausschnitt.fensterBreite(), ausschnitt.fensterHoehe());
+        zoomSetzen(z);
+        ausschnitt.scrollSetzen(
+                AnsichtZoom.einpassScroll(bereich.x(), bereich.breite(), z, ausschnitt.fensterBreite()),
+                AnsichtZoom.einpassScroll(bereich.y(), bereich.hoehe(), z, ausschnitt.fensterHoehe()));
+    }
+
+    private void groesseAnwenden() {
+        double w = logischeBreite * zoom;
+        double h = logischeHoehe * zoom;
+        setMinSize(w, h);
+        setPrefSize(w, h);
+        setMaxSize(w, h);
+    }
+
+    private double mitteCanvasX() {
+        return ausschnitt == null ? logischeBreite * zoom / 2
+                : ausschnitt.scrollX() + ausschnitt.fensterBreite() / 2;
+    }
+
+    private double mitteCanvasY() {
+        return ausschnitt == null ? logischeHoehe * zoom / 2
+                : ausschnitt.scrollY() + ausschnitt.fensterHoehe() / 2;
+    }
+
+    /** Mausposition in Diagramm-Koordinaten. */
+    private double dx(MouseEvent e) {
+        return AnsichtZoom.nachDiagramm(e.getX(), zoom);
+    }
+
+    private double dy(MouseEvent e) {
+        return AnsichtZoom.nachDiagramm(e.getY(), zoom);
     }
 
     /** Bestimmt die Art neu erstellter Verbindungen. */
@@ -111,31 +278,49 @@ public class DiagramView extends Pane {
         // NEU Schritt 12: Fokus weg aus dem Eigenschaftsfeld, damit Entf hier ankommt.
         requestFocus();
 
+        // Verschieben: mittlere Maustaste oder Leertaste plus linke Taste.
+        if (e.getButton() == MouseButton.MIDDLE
+                || (verschiebenModus && e.getButton() == MouseButton.PRIMARY)) {
+            verschiebeZug = true;
+            canvas.setCursor(Cursor.CLOSED_HAND);
+            panStartBildschirmX = e.getScreenX();
+            panStartBildschirmY = e.getScreenY();
+            if (ausschnitt != null) {
+                panStartScrollX = ausschnitt.scrollX();
+                panStartScrollY = ausschnitt.scrollY();
+            }
+            e.consume();
+            return;
+        }
+
         boolean verbinden = e.isShiftDown()
                 || e.isSecondaryButtonDown() || verbindenModus;
 
+        double x = dx(e);
+        double y = dy(e);
+
         // NEU Schritt 12: Eine angeklickte Linie wird ausgewählt (nicht beim Verbinden).
         if (!verbinden) {
-            Edge kante = Geometrie.verbindungTreffer(diagram, e.getX(), e.getY());
+            Edge kante = Geometrie.verbindungTreffer(diagram, x, y);
             if (kante != null) {
                 verbindungsStart = null;
-                startX = e.getX();
-                startY = e.getY();
-                letzteX = e.getX();
-                letzteY = e.getY();
+                startX = x;
+                startY = y;
+                letzteX = x;
+                letzteY = y;
                 controller.verbindungAuswaehlen(kante);
                 zeichnen();
                 return;
             }
         }
 
-        Node n = Geometrie.treffer(diagram, e.getX(), e.getY());
+        Node n = Geometrie.treffer(diagram, x, y);
         verbindungsStart = (n != null && verbinden) ? n : null;
 
-        startX = e.getX();
-        startY = e.getY();
-        letzteX = e.getX();
-        letzteY = e.getY();
+        startX = x;
+        startY = y;
+        letzteX = x;
+        letzteY = y;
 
         controller.auswaehlen(n);
         if (n != null && !verbinden) {
@@ -145,19 +330,36 @@ public class DiagramView extends Pane {
     }
 
     private void mausGezogen(MouseEvent e) {
-        letzteX = e.getX();
-        letzteY = e.getY();
+        if (verschiebeZug) {
+            if (ausschnitt != null) {
+                double dxBild = e.getScreenX() - panStartBildschirmX;
+                double dyBild = e.getScreenY() - panStartBildschirmY;
+                ausschnitt.scrollSetzen(panStartScrollX - dxBild, panStartScrollY - dyBild);
+            }
+            e.consume();
+            return;
+        }
+
+        letzteX = dx(e);
+        letzteY = dy(e);
 
         if (verbindungsStart == null && controller.getAusgewaehlt().isPresent()) {
             // Der Abstand bezieht sich immer auf den Anfang des gesamten Zugs.
-            controller.zugAktualisieren(e.getX() - startX, e.getY() - startY);
+            controller.zugAktualisieren(letzteX - startX, letzteY - startY);
         }
         zeichnen();
     }
 
     private void mausLosgelassen(MouseEvent e) {
+        if (verschiebeZug) {
+            verschiebeZug = false;
+            canvas.setCursor(verschiebenModus ? Cursor.OPEN_HAND : Cursor.DEFAULT);
+            e.consume();
+            return;
+        }
+
         if (verbindungsStart != null) {
-            Node ziel = Geometrie.treffer(diagram, e.getX(), e.getY());
+            Node ziel = Geometrie.treffer(diagram, dx(e), dy(e));
             controller.verbindungHinzufuegen(
                     verbindungsart, verbindungsStart, ziel);
             verbindungsStart = null;
@@ -165,8 +367,8 @@ public class DiagramView extends Pane {
             controller.zugAbschliessen();
         }
 
-        letzteX = e.getX();
-        letzteY = e.getY();
+        letzteX = dx(e);
+        letzteY = dy(e);
         zeichnen();
     }
 
@@ -178,6 +380,8 @@ public class DiagramView extends Pane {
         g.setFill(Color.WHITE);
         g.fillRect(0, 0, canvas.getWidth(), canvas.getHeight());
 
+        g.save();
+        g.scale(zoom, zoom);
         inhaltZeichnen(g);
 
         // Vorschau während des Verbindens (nur auf dem Bildschirm).
@@ -188,6 +392,7 @@ public class DiagramView extends Pane {
             g.strokeLine(m[0], m[1], letzteX, letzteY);
             g.setLineDashes();
         }
+        g.restore();
     }
 
     /**
@@ -214,6 +419,8 @@ public class DiagramView extends Pane {
      * das Ergebnis als Bild. Die Auswahl wird dabei nicht markiert.
      *
      * Muss im JavaFX-Thread aufgerufen werden (z. B. aus einem Menü).
+     * Der aktuelle Ansichts-Zoom wird absichtlich nicht verwendet,
+     * der Export ist immer in Diagramm-Koordinaten (100 %).
      *
      * @param bereich Ausschnitt des Diagramms, siehe {@link ExportBereich}
      * @param skala   Vergrößerung, z. B. 2 für ein schärferes Bild
