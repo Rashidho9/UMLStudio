@@ -14,6 +14,7 @@ import java.util.Locale;
 import com.rashid.umlstudio.model.Diagram;
 import com.rashid.umlstudio.model.Edge;
 import com.rashid.umlstudio.model.Node;
+import com.rashid.umlstudio.model.VerbindungsDaten;
 import com.rashid.umlstudio.view.Geometrie;
 
 /**
@@ -103,7 +104,7 @@ public final class SvgExporter {
             }
             default -> {
                 rechteck(sb, x, y, w, h, "#e3f2fd");
-                String stereotyp = KlassenLayout.stereotyp(n.getKind());
+                String stereotyp = KlassenLayout.stereotypVon(n); // GEÄNDERT: auch «abstract»
                 if (stereotyp != null) {
                     text(sb, stereotyp, x + w / 2, y + 12, false);
                     text(sb, n.getName(), x + w / 2, y + 28, true);
@@ -162,6 +163,27 @@ public final class SvgExporter {
         if (kante.getName() != null && !kante.getName().isBlank()) {
             text(sb, kante.getName(), (a[0] + b[0]) / 2,
                     (a[1] + b[1]) / 2 - 10, false);
+        }
+
+        // NEU (UML-Code-Abgleich): Multiplizität, Rolle und Pfeil wie auf der Zeichenfläche
+        if (VerbindungsDaten.istBeziehung(art)) {
+            String richtung = VerbindungsDaten.richtungGesetzt(kante);
+            if (art.equals("association") && richtung.equals(VerbindungsDaten.RICHTUNG_ZIEL)) {
+                offenerPfeil(sb, a, b);
+            } else if (art.equals("association") && richtung.equals(VerbindungsDaten.RICHTUNG_QUELLE)) {
+                offenerPfeil(sb, b, a);
+            }
+            endText(sb, VerbindungsDaten.multZiel(kante), Geometrie.endBeschriftung(b, a, 10));
+            endText(sb, VerbindungsDaten.rolleZiel(kante), Geometrie.endBeschriftung(b, a, -10));
+            endText(sb, VerbindungsDaten.multQuelle(kante), Geometrie.endBeschriftung(a, b, 10));
+            endText(sb, VerbindungsDaten.rolleQuelle(kante), Geometrie.endBeschriftung(a, b, -10));
+        }
+    }
+
+    /** NEU: kleine Beschriftung am Linienende (leere Texte werden übersprungen). */
+    private static void endText(StringBuilder sb, String s, double[] p) {
+        if (s != null && !s.isBlank()) {
+            text(sb, s, p[0], p[1], false);
         }
     }
 

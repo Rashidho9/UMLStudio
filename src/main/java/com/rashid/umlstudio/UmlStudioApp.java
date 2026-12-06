@@ -25,6 +25,17 @@ import com.rashid.umlstudio.view.DiagramView;
 import com.rashid.umlstudio.view.EigenschaftenPanel;
 import com.rashid.umlstudio.view.Palette;
 import com.rashid.umlstudio.view.PruefDialog;
+import com.rashid.umlstudio.view.VerbindungPanel;
+import com.rashid.umlstudio.view.CodeDialoge;
+import com.rashid.umlstudio.code.CodeAbgleich;
+import com.rashid.umlstudio.code.CodeLeser;
+import com.rashid.umlstudio.code.DiagrammBauer;
+import com.rashid.umlstudio.code.DiagrammLeser;
+import com.rashid.umlstudio.code.JavaGenerator;
+import com.rashid.umlstudio.code.KlassenModell;
+import java.nio.file.Files;
+import javafx.scene.layout.VBox;
+import javafx.stage.DirectoryChooser;
 
 import javafx.animation.Animation;
 import javafx.animation.KeyFrame;
@@ -61,6 +72,8 @@ import javafx.util.Duration;
  * Hauptfenster mit Datei-Menü, Autosave, Undo/Redo, Modellprüfung und Export.
  * GEÄNDERT Schritt 11: Das Startbeispiel zeigt Attribute und Methoden.
  * GEÄNDERT Schritt 12: Menü „Bearbeiten“ → „Löschen“ (Entf, zusätzlich Rücktaste).
+ * NEU (UML-Code-Abgleich): Menü „Code“ mit Java-Code erzeugen, Import aus Java-Code
+ * und sicherem Abgleich; Eigenschaften für Verbindungen (Multiplizität, Rolle).
  */
 public class UmlStudioApp extends Application {
 
@@ -87,6 +100,8 @@ public class UmlStudioApp extends Application {
     private Timeline autosaveTimer;
     /** NEU Schritt 12: Menüeintrag „Löschen“, wird je nach Auswahl gesperrt. */
     private MenuItem loeschenEintrag;
+    /** NEU: zuletzt gewählter Ordner für die Code-Funktionen. */
+    private Path letzterCodeOrdner;
 
     @Override
     public void start(Stage stage) {
@@ -153,7 +168,9 @@ public class UmlStudioApp extends Application {
         ansicht = new DiagramView(controller);
         ansicht.setMinSize(1100, 750);
         ansicht.setPrefSize(1100, 750);
+        ansichtGroesseAnpassen(p.getDiagrams().get(0)); // NEU: große Importe bleiben erreichbar
         EigenschaftenPanel eigenschaften = new EigenschaftenPanel(controller);
+        VerbindungPanel verbindung = new VerbindungPanel(controller); // NEU
         Palette palette = new Palette(controller);
 
         Button rueckgaengig = new Button("Rückgängig");
@@ -187,12 +204,19 @@ public class UmlStudioApp extends Application {
         arbeitsbereich.setTop(leiste);
         arbeitsbereich.setLeft(palette);
         arbeitsbereich.setCenter(scroll);
-        arbeitsbereich.setRight(eigenschaften);
+        // NEU: rechts Element- und Verbindungseigenschaften untereinander, mit Bildlaufleiste
+        VBox rechts = new VBox(eigenschaften, verbindung);
+        ScrollPane rechtsScroll = new ScrollPane(rechts);
+        rechtsScroll.setFitToWidth(true);
+        rechtsScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        rechtsScroll.setPrefWidth(285);
+        arbeitsbereich.setRight(rechtsScroll);
 
         // Alle Ansichten werden zentral nach einer Änderung aktualisiert.
         controller.setNachAenderung(() -> {
             ansicht.aktualisieren();
             eigenschaften.anzeigen(controller.getAusgewaehlt().orElse(null));
+            verbindung.anzeigen(controller.getAusgewaehlteVerbindung().orElse(null)); // NEU
             rueckgaengig.setDisable(!controller.kannRueckgaengig());
             wiederholen.setDisable(!controller.kannWiederholen());
             loeschenAktualisieren(); // NEU Schritt 12
@@ -263,7 +287,161 @@ public class UmlStudioApp extends Application {
         bearbeiten.getItems().add(loeschenEintrag);
         bearbeiten.setOnShowing(e -> loeschenAktualisieren());
 
-        return new MenuBar(datei, bearbeiten, export);
+        // NEU (UML-Code-Abgleich): Menü „Code“
+        MenuItem erzeugen = new MenuItem("Java-Code erzeugen …");
+        erzeugen.setOnAction(e -> codeErzeugen());
+        MenuItem importieren = new MenuItem("Aus Java-Code importieren …");
+        importieren.setOnAction(e -> codeImportieren());
+        MenuItem abgleichen = new MenuItem("Mit Code abgleichen …");
+        abgleichen.setOnAction(e -> codeAbgleichen());
+        MenuItem anleitung = new MenuItem("Kurzanleitung");
+        anleitung.setOnAction(e -> CodeDialoge.bericht(stage, "Code – Kurzanleitung",
+                "So arbeiten UML und Java-Code zusammen", CodeDialoge.ANLEITUNG));
+        Menu code = new Menu("Code");
+        code.getItems().addAll(erzeugen, importieren, abgleichen, new SeparatorMenuItem(), anleitung);
+
+        return new MenuBar(datei, bearbeiten, export, code);
+    }
+
+    // ------------------------------------------------------------ Code (NEU: UML <-> Java)
+
+    /** UML -> Code: erzeugt neue Java-Dateien, vorhandene bleiben unberührt. */
+    private void codeErzeugen() {
+        Path ordner = codeOrdnerWaehlen("Zielordner für den Java-Code wählen");
+        if (ordner == null) {
+            return;
+        }
+        Optional<String> basis = CodeDialoge.basisPaket(stage);
+        if (basis.isEmpty()) {
+            return; // abgebrochen
+        }
+        try {
+            Diagram d = controller.getDiagram();
+            JavaGenerator.Plan plan = JavaGenerator.planen(d, ordner, basis.get());
+            if (plan.neueDateien().isEmpty()) {
+                CodeDialoge.bericht(stage, "Java-Code erzeugen", "Keine neuen Dateien nötig.", plan.vorschau());
+                return;
+            }
+            if (!CodeDialoge.vorschau(stage, "Java-Code erzeugen – Vorschau",
+                    "Diese Dateien werden neu angelegt. Fortfahren?", plan.vorschau())) {
+                return;
+            }
+            List<Path> geschrieben = JavaGenerator.schreiben(plan);
+            controller.javaNamenMerken(javaNamen(d, basis.get()));
+            CodeDialoge.bericht(stage, "Java-Code erzeugt", geschrieben.size() + " Datei(en) geschrieben.",
+                    "Ordner: " + ordner + "\n\nIn Eclipse: Datei > Importieren > Allgemein > Vorhandene Projekte "
+                            + "in den Arbeitsbereich (neuer Ordner)\noder im vorhandenen Projekt F5 drücken.\n\n"
+                            + "Code wurde nur erzeugt, nicht ausgeführt. Methoden mit TODO selbst ausfüllen.");
+        } catch (IOException | RuntimeException ex) {
+            fehler("Java-Code erzeugen fehlgeschlagen", ex.getMessage());
+        }
+    }
+
+    /** Code -> UML: liest einen Java-Ordner und öffnet das Ergebnis als neues Projekt. */
+    private void codeImportieren() {
+        if (!aenderungenKlaeren()) {
+            return;
+        }
+        Path ordner = codeOrdnerWaehlen("Java-Projekt zum Importieren wählen");
+        if (ordner == null) {
+            return;
+        }
+        try {
+            CodeLeser.Ergebnis r = CodeLeser.lesen(ordner);
+            if (r.klassen().isEmpty()) {
+                fehler("Import", "In diesem Ordner wurden keine Java-Klassen gefunden.\n"
+                        + String.join("\n", r.fehler()));
+                return;
+            }
+            String name = ordner.getFileName() == null ? "Import" : ordner.getFileName().toString();
+            Diagram d = DiagrammBauer.bauen(r.klassen(), name);
+            Project p = new Project(name);
+            p.addDiagram(d);
+            projektAnzeigen(p, null);
+            zustand.alsUngespeichertMarkieren(); // noch in keiner .umls-Datei gespeichert
+            titelAktualisieren();
+            StringBuilder sb = new StringBuilder();
+            sb.append("Klassen: ").append(r.klassen().size()).append('\n')
+              .append("Linien: ").append(d.getEdges().size()).append("\n\n");
+            if (!r.fehler().isEmpty()) {
+                sb.append("Nicht lesbar:\n");
+                r.fehler().forEach(f -> sb.append("  - ").append(f).append('\n'));
+            }
+            if (!r.hinweise().isEmpty()) {
+                sb.append("Hinweise:\n");
+                r.hinweise().forEach(h -> sb.append("  - ").append(h).append('\n'));
+            }
+            sb.append("\nTipp: Projekt mit Strg+S speichern. Die Elemente kannst du mit der Maus verschieben.");
+            CodeDialoge.bericht(stage, "Aus Java-Code importiert", "Import aus " + ordner, sb.toString());
+        } catch (IOException | RuntimeException ex) {
+            fehler("Import fehlgeschlagen", ex.getMessage());
+        }
+    }
+
+    /** Sicherer Abgleich: Neues wird geschrieben, Ändern/Löschen nur vorgeschlagen. */
+    private void codeAbgleichen() {
+        Path ordner = codeOrdnerWaehlen("Java-Projekt zum Abgleichen wählen");
+        if (ordner == null) {
+            return;
+        }
+        try {
+            CodeAbgleich.Plan plan = CodeAbgleich.planen(controller.getDiagram(), ordner);
+            if (!plan.hatAenderungen()) {
+                CodeDialoge.bericht(stage, "Mit Code abgleichen",
+                        plan.getVorschlaege().isEmpty() ? "Diagramm und Code passen zusammen."
+                                : "Nichts hinzuzufügen – nur Vorschläge (es wird nichts geändert).",
+                        plan.vorschau());
+                return;
+            }
+            if (!CodeDialoge.vorschau(stage, "Mit Code abgleichen – Vorschau",
+                    "Nur die Einträge mit + werden geschrieben. Fortfahren?", plan.vorschau())) {
+                return;
+            }
+            CodeAbgleich.Ergebnis e = CodeAbgleich.ausfuehren(plan);
+            controller.javaNamenMerken(plan.getJavaNamen());
+            CodeDialoge.bericht(stage, "Abgleich fertig",
+                    "Fertig. In Eclipse das Projekt markieren und F5 drücken.", e.bericht());
+        } catch (IOException | RuntimeException ex) {
+            fehler("Abgleich fehlgeschlagen", ex.getMessage());
+        }
+    }
+
+    /** Ordnerauswahl; merkt sich den letzten Ordner. @return Ordner oder null */
+    private Path codeOrdnerWaehlen(String titel) {
+        DirectoryChooser auswahl = new DirectoryChooser();
+        auswahl.setTitle(titel);
+        Path start = letzterCodeOrdner != null ? letzterCodeOrdner
+                : Path.of(System.getProperty("user.home"), "eclipse-workspace");
+        if (Files.isDirectory(start)) {
+            auswahl.setInitialDirectory(start.toFile());
+        }
+        File f = auswahl.showDialog(stage);
+        if (f == null) {
+            return null;
+        }
+        letzterCodeOrdner = f.toPath();
+        return letzterCodeOrdner;
+    }
+
+    /** Element-ID -> voller Klassenname, damit spätere Abgleiche Umbenennungen erkennen. */
+    private static java.util.Map<String, String> javaNamen(Diagram d, String basis) {
+        java.util.Map<String, String> namen = new java.util.LinkedHashMap<>();
+        for (KlassenModell k : DiagrammLeser.lesen(d, basis).klassen()) {
+            namen.put(k.getKnotenId(), k.vollerName());
+        }
+        return namen;
+    }
+
+    /** Vergrößert die Zeichenfläche, wenn Elemente außerhalb von 1100 x 750 liegen. */
+    private void ansichtGroesseAnpassen(Diagram d) {
+        double breite = 1100;
+        double hoehe = 750;
+        for (Node n : d.getNodes()) {
+            breite = Math.max(breite, n.getX() + n.getW() + 80);
+            hoehe = Math.max(hoehe, n.getY() + n.getH() + 80);
+        }
+        ansicht.setMinSize(breite, hoehe);
+        ansicht.setPrefSize(breite, hoehe);
     }
 
     // ------------------------------------------------------------ Bearbeiten (NEU Schritt 12)

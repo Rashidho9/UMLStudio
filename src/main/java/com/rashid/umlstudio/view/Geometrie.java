@@ -148,4 +148,26 @@ public final class Geometrie {
         }
         return beste;
     }
-}
+
+    /**
+     * NEU (UML-Code-Abgleich): Punkt für eine Beschriftung am Linienende,
+     * z. B. die Multiplizität. Er liegt 22 Pixel vom Ende entfernt auf der
+     * Linie und ist um "seitlich" Pixel quer zur Linie verschoben.
+     *
+     * @param ende    Endpunkt der Linie am Element {x, y}
+     * @param anderes anderer Endpunkt {x, y}
+     * @param seitlich Abstand quer zur Linie (positiv = eine Seite, negativ = andere Seite)
+     */
+    public static double[] endBeschriftung(double[] ende, double[] anderes, double seitlich) {
+        double dx = anderes[0] - ende[0];
+        double dy = anderes[1] - ende[1];
+        double laenge = Math.hypot(dx, dy);
+        if (laenge == 0) {
+            return new double[] { ende[0], ende[1] - seitlich };
+        }
+        double ux = dx / laenge;
+        double uy = dy / laenge;
+        double entlang = Math.min(22, laenge / 2);
+        return new double[] { ende[0] + ux * entlang - uy * seitlich,
+                ende[1] + uy * entlang + ux * seitlich };
+    }}

@@ -231,6 +231,27 @@ public final class KlassenInhalt {
         return List.copyOf(doppelt);
     }
 
+    /** NEU (UML-Code-Abgleich): Schlüssel für "abstrakte Klasse" in den Eigenschaften. */
+    public static final String ABSTRAKT = "abstract";
+
+    /** NEU: true, wenn das Element eine abstrakte Klasse ist. */
+    public static boolean istAbstrakt(Node n) {
+        if (n == null || !"class".equals(n.getKind())) {
+            return false;
+        }
+        Object wert = n.getProps().get(ABSTRAKT);
+        return Boolean.TRUE.equals(wert) || "true".equals(String.valueOf(wert));
+    }
+
+    /** NEU: markiert eine Klasse als abstrakt; false entfernt den Eintrag. */
+    public static void setAbstrakt(Node n, boolean abstrakt) {
+        if (abstrakt) {
+            n.getProps().put(ABSTRAKT, Boolean.TRUE);
+        } else {
+            n.getProps().remove(ABSTRAKT);
+        }
+    }
+
     // ------------------------------------------------------------ intern
 
     private static String pruefeGrundlagen(String zeile) {

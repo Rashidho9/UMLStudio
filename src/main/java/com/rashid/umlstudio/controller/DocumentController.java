@@ -2,6 +2,8 @@ package com.rashid.umlstudio.controller;
 
 import com.rashid.umlstudio.model.KlassenInhalt;
 import com.rashid.umlstudio.model.KlassenLayout;
+import com.rashid.umlstudio.model.VerbindungsDaten;
+import com.rashid.umlstudio.code.DiagrammLeser;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -424,6 +426,111 @@ public class DocumentController {
                     diagram.getEdges().add(pos, k);
                 }
             }
+        }
+    }
+
+    // ------------------------------------------------------------ NEU: UML-Code-Abgleich
+
+    /**
+     * NEU: Übernimmt Beschriftung, Multiplizitäten, Rollen und Richtung einer
+     * Verbindung als einen Undo-Schritt. Erst wird alles geprüft, dann geändert.
+     *
+     * @return Fehlermeldung oder null bei Erfolg
+     */
+    public String verbindungUebernehmen(Edge kante, String name, String multQuelle, String multZiel,
+            String rolleQuelle, String rolleZiel, String richtung) {
+        if (kante == null || !diagram.getEdges().contains(kante)) {
+            return "Keine Verbindung ausgewählt.";
+        }
+        zugZuerstBeenden();
+        for (String fehler : new String[] {
+                VerbindungsDaten.pruefeMultiplizitaet(multQuelle),
+                VerbindungsDaten.pruefeMultiplizitaet(multZiel),
+                VerbindungsDaten.pruefeRolle(rolleQuelle),
+                VerbindungsDaten.pruefeRolle(rolleZiel),
+                VerbindungsDaten.pruefeRichtung(richtung) }) {
+            if (fehler != null) {
+                return fehler;
+            }
+        }
+        String vorherName = kante.getName();
+        java.util.Map<String, Object> vorher = new java.util.HashMap<>(kante.getProps());
+
+        // Probeweise setzen, um den Nachher-Zustand zu kennen
+        kante.setName(name);
+        VerbindungsDaten.setzen(kante, VerbindungsDaten.MULT_QUELLE, multQuelle);
+        VerbindungsDaten.setzen(kante, VerbindungsDaten.MULT_ZIEL, multZiel);
+        VerbindungsDaten.setzen(kante, VerbindungsDaten.ROLLE_QUELLE, rolleQuelle);
+        VerbindungsDaten.setzen(kante, VerbindungsDaten.ROLLE_ZIEL, rolleZiel);
+        VerbindungsDaten.setzen(kante, VerbindungsDaten.RICHTUNG, richtung);
+        String nachherName = kante.getName();
+        java.util.Map<String, Object> nachher = new java.util.HashMap<>(kante.getProps());
+        if (vorherName.equals(nachherName) && vorher.equals(nachher)) {
+            return null; // nichts geändert -> kein Undo-Schritt
+        }
+        String id = kante.getId();
+        Command befehl = new Command("Verbindung bearbeiten",
+                () -> {
+                    kante.setName(nachherName);
+                    kante.getProps().clear();
+                    kante.getProps().putAll(nachher);
+                    ausgewaehlteVerbindungId = id;
+                },
+                () -> {
+                    kante.setName(vorherName);
+                    kante.getProps().clear();
+                    kante.getProps().putAll(vorher);
+                    ausgewaehlteVerbindungId = id;
+                });
+        history.ausfuehren(befehl);
+        ausgewaehltId = null;
+        version++;
+        benachrichtigen();
+        return null;
+    }
+
+    /** NEU: Markiert eine Klasse als abstrakt oder nicht (ein Undo-Schritt). */
+    public void abstraktSetzen(Node element, boolean abstrakt) {
+        if (element == null || !"class".equals(element.getKind())
+                || KlassenInhalt.istAbstrakt(element) == abstrakt) {
+            return;
+        }
+        zugZuerstBeenden();
+        List<ElementStand> vorher = standVon(element);
+        String id = element.getId();
+        Command befehl = new Command(abstrakt ? "Abstrakt setzen" : "Abstrakt entfernen",
+                () -> {
+                    KlassenInhalt.setAbstrakt(element, abstrakt);
+                    KlassenLayout.groesseAnpassen(element); // Kopf wird höher
+                    ausgewaehltId = id;
+                },
+                () -> {
+                    KlassenInhalt.setAbstrakt(element, !abstrakt);
+                    stellenHer(vorher);
+                    ausgewaehltId = id;
+                });
+        history.ausfuehren(befehl);
+        version++;
+        benachrichtigen();
+    }
+
+    /**
+     * NEU: Merkt sich zu jedem Element den vollen Java-Klassennamen
+     * (nach Erzeugen oder Abgleich). Daran erkennt der nächste Abgleich
+     * Umbenennungen. Kein Undo-Schritt, aber die Datei gilt als geändert.
+     */
+    public void javaNamenMerken(java.util.Map<String, String> namen) {
+        boolean geaendert = false;
+        for (java.util.Map.Entry<String, String> e : namen.entrySet()) {
+            Node n = diagram.node(e.getKey()).orElse(null);
+            if (n != null && !e.getValue().equals(n.getProps().get(DiagrammLeser.JAVA_KLASSE))) {
+                n.getProps().put(DiagrammLeser.JAVA_KLASSE, e.getValue());
+                geaendert = true;
+            }
+        }
+        if (geaendert) {
+            version++;
+            benachrichtigen();
         }
     }
 

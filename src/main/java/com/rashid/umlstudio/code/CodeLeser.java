@@ -1,0 +1,320 @@
+package com.rashid.umlstudio.code;
+
+import java.io.IOException;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import com.github.javaparser.JavaParser;
+import com.github.javaparser.ParseResult;
+import com.github.javaparser.ParserConfiguration;
+import com.github.javaparser.ast.CompilationUnit;
+import com.github.javaparser.ast.NodeList;
+import com.github.javaparser.ast.body.BodyDeclaration;
+import com.github.javaparser.ast.body.ClassOrInterfaceDeclaration;
+import com.github.javaparser.ast.body.ConstructorDeclaration;
+import com.github.javaparser.ast.body.EnumConstantDeclaration;
+import com.github.javaparser.ast.body.EnumDeclaration;
+import com.github.javaparser.ast.body.FieldDeclaration;
+import com.github.javaparser.ast.body.MethodDeclaration;
+import com.github.javaparser.ast.body.TypeDeclaration;
+import com.github.javaparser.ast.body.VariableDeclarator;
+import com.github.javaparser.ast.comments.Comment;
+import com.github.javaparser.ast.expr.AssignExpr;
+import com.github.javaparser.ast.expr.MethodCallExpr;
+import com.github.javaparser.ast.expr.ObjectCreationExpr;
+import com.github.javaparser.ast.type.ClassOrInterfaceType;
+import com.github.javaparser.ast.type.Type;
+
+/**
+ * Richtung Code -> UML: liest Java-Quelltext mit JavaParser und baut
+ * daraus {@link KlassenModell}-Objekte.
+ *
+ * Regeln:
+ * <ul>
+ * <li>Feld vom Typ einer bekannten Klasse: Linie mit Multiplizität 1</li>
+ * <li>List/Set/Collection/Array einer bekannten Klasse: Linie mit *</li>
+ * <li>Optional einer bekannten Klasse: Linie mit 0..1</li>
+ * <li>Komposition, wenn das Objekt im Feld oder Konstruktor mit "new" erzeugt wird,
+ *     oder wenn ein Kommentar "// UML: Komposition" davor steht</li>
+ * <li>Alle anderen Felder werden zu Attributen, Methoden zu Operationen</li>
+ * </ul>
+ */
+public final class CodeLeser {
+
+    /** Merk-Kommentar, z. B. "// UML: Komposition". */
+    private static final Pattern MARKE = Pattern.compile(
+            "(?i)UML:\\s*(Komposition|Aggregation|Assoziation)");
+
+    /** Gelesene Klassen, nicht lesbare Dateien (fehler) und Hinweise. */
+    public record Ergebnis(List<KlassenModell> klassen, List<String> fehler, List<String> hinweise) {
+    }
+
+    /** Eine gelesene Datei: Text, Zeichensatz und Syntaxbaum. */
+    public record Datei(Path pfad, String text, Charset zeichensatz, CompilationUnit einheit, boolean bom) {
+    }
+
+    private CodeLeser() {
+    }
+
+    /** Parser für Java 21 (Records, switch-Ausdrücke, Textblöcke usw.). */
+    public static JavaParser parser() {
+        return new JavaParser(new ParserConfiguration()
+                .setLanguageLevel(ParserConfiguration.LanguageLevel.JAVA_21));
+    }
+
+    /** Liest alle Klassen aus dem Quellordner des Projekts. */
+    public static Ergebnis lesen(Path projekt) throws IOException {
+        List<String> fehler = new ArrayList<>();
+        List<String> hinweise = new ArrayList<>();
+        List<Datei> dateien = dateienLesen(projekt, fehler);
+        return new Ergebnis(modelle(dateien, hinweise), fehler, hinweise);
+    }
+
+    /**
+     * Liest und parst alle .java-Dateien. Dateien mit Syntaxfehlern werden
+     * gemeldet und übersprungen.
+     */
+    public static List<Datei> dateienLesen(Path projekt, List<String> fehler) throws IOException {
+        Path wurzel = QuellOrdner.finden(projekt);
+        JavaParser parser = parser();
+        List<Datei> ergebnis = new ArrayList<>();
+        for (Path p : QuellOrdner.javaDateien(wurzel)) {
+            Charset zs = StandardCharsets.UTF_8;
+            String text;
+            try {
+                text = lesenStreng(p, zs);
+            } catch (CharacterCodingException ex) {
+                // Ältere Eclipse-Projekte unter Windows speichern oft in windows-1252.
+                zs = Charset.forName("windows-1252");
+                text = Files.readString(p, zs);
+            }
+            ParseResult<CompilationUnit> r = parser.parse(text);
+            if (!r.isSuccessful() || r.getResult().isEmpty()) {
+                String grund = r.getProblems().isEmpty() ? "unbekannter Fehler"
+                        : r.getProblems().get(0).getMessage().lines().findFirst().orElse("");
+                fehler.add(wurzel.relativize(p) + " konnte nicht gelesen werden (" + grund
+                        + "). Die Datei wird nicht verändert.");
+                continue;
+            }
+            ergebnis.add(new Datei(p, text, zs, r.getResult().get(), bom(p)));
+        }
+        return ergebnis;
+    }
+
+    /** true, wenn die Datei mit einer UTF-8-BOM beginnt (wird beim Schreiben beibehalten). */
+    private static boolean bom(Path p) throws IOException {
+        byte[] b = Files.readAllBytes(p);
+        return b.length >= 3 && (b[0] & 0xFF) == 0xEF && (b[1] & 0xFF) == 0xBB && (b[2] & 0xFF) == 0xBF;
+    }
+
+    private static String lesenStreng(Path p, Charset zs) throws IOException {
+        byte[] bytes = Files.readAllBytes(p);
+        String text = zs.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString();
+        if (!text.isEmpty() && text.charAt(0) == '\uFEFF') {
+            text = text.substring(1); // BOM entfernen
+        }
+        return text;
+    }
+
+    /** Baut aus den Syntaxbäumen die Klassenmodelle. */
+    public static List<KlassenModell> modelle(List<Datei> dateien, List<String> hinweise) {
+        // 1. Alle bekannten Klassennamen sammeln
+        Set<String> bekannt = new HashSet<>();
+        for (Datei d : dateien) {
+            for (TypeDeclaration<?> t : d.einheit().getTypes()) {
+                if (t instanceof ClassOrInterfaceDeclaration || t instanceof EnumDeclaration) {
+                    bekannt.add(t.getNameAsString());
+                }
+            }
+        }
+        // 2. Klassen lesen
+        List<KlassenModell> klassen = new ArrayList<>();
+        for (Datei d : dateien) {
+            String paket = d.einheit().getPackageDeclaration().map(pd -> pd.getNameAsString()).orElse("");
+            for (TypeDeclaration<?> t : d.einheit().getTypes()) {
+                KlassenModell k = klasse(t, paket, bekannt, hinweise);
+                if (k != null) {
+                    klassen.add(k);
+                }
+            }
+        }
+        return klassen;
+    }
+
+    /** Liest einen Typ; Records und Annotationen werden übersprungen. */
+    static KlassenModell klasse(TypeDeclaration<?> t, String paket, Set<String> bekannt, List<String> hinweise) {
+        KlassenModell k;
+        if (t instanceof ClassOrInterfaceDeclaration c) {
+            k = new KlassenModell(null, paket, c.getNameAsString(),
+                    c.isInterface() ? KlassenModell.Art.SCHNITTSTELLE : KlassenModell.Art.KLASSE);
+            k.setAbstrakt(!c.isInterface() && c.isAbstract());
+            if (c.isInterface()) {
+                for (ClassOrInterfaceType s : c.getExtendedTypes()) {
+                    k.getSchnittstellen().add(s.toString());
+                }
+            } else {
+                if (!c.getExtendedTypes().isEmpty()) {
+                    k.setOberklasse(c.getExtendedTypes().get(0).toString());
+                }
+                for (ClassOrInterfaceType s : c.getImplementedTypes()) {
+                    k.getSchnittstellen().add(s.toString());
+                }
+            }
+        } else if (t instanceof EnumDeclaration e) {
+            k = new KlassenModell(null, paket, e.getNameAsString(), KlassenModell.Art.AUFZAEHLUNG);
+            for (EnumConstantDeclaration w : e.getEntries()) {
+                k.getEnumWerte().add(w.getNameAsString());
+            }
+            for (ClassOrInterfaceType s : e.getImplementedTypes()) {
+                k.getSchnittstellen().add(s.toString());
+            }
+        } else {
+            hinweise.add(t.getNameAsString() + " (Record/Annotation) wird nicht unterstützt und übersprungen.");
+            return null;
+        }
+        k.setAlterVollerName(k.vollerName());
+        boolean schnittstelle = k.getArt() == KlassenModell.Art.SCHNITTSTELLE;
+
+        // Felder
+        for (FieldDeclaration f : t.getFields()) {
+            String sicht = schnittstelle ? "+" : UmlZeilen.umlSichtbarkeit(f.isPublic(), f.isPrivate(), f.isProtected());
+            for (VariableDeclarator v : f.getVariables()) {
+                k.getFelder().add(feld(t, f, v, sicht, bekannt, schnittstelle));
+            }
+        }
+        // Konstruktoren
+        for (ConstructorDeclaration c : t.getConstructors()) {
+            List<UmlZeilen.Parameter> ps = new ArrayList<>();
+            c.getParameters().forEach(p -> ps.add(new UmlZeilen.Parameter(p.getNameAsString(),
+                    p.getType().asString() + (p.isVarArgs() ? "..." : ""))));
+            k.getMethoden().add(new UmlZeilen.Methode(
+                    UmlZeilen.umlSichtbarkeit(c.isPublic(), c.isPrivate(), c.isProtected()),
+                    c.getNameAsString(), ps, null, false, false));
+        }
+        // Methoden
+        for (MethodDeclaration m : t.getMethods()) {
+            List<UmlZeilen.Parameter> ps = new ArrayList<>();
+            m.getParameters().forEach(p -> ps.add(new UmlZeilen.Parameter(p.getNameAsString(),
+                    p.getType().asString() + (p.isVarArgs() ? "..." : ""))));
+            String sicht = schnittstelle && !m.isPrivate() ? "+"
+                    : UmlZeilen.umlSichtbarkeit(m.isPublic(), m.isPrivate(), m.isProtected());
+            boolean abstrakt = !schnittstelle && m.isAbstract();
+            k.getMethoden().add(new UmlZeilen.Methode(sicht, m.getNameAsString(), ps,
+                    m.getType().asString(), m.isStatic(), abstrakt));
+        }
+        int innere = (int) t.getMembers().stream().filter(BodyDeclaration::isTypeDeclaration).count();
+        if (innere > 0) {
+            hinweise.add(k.getName() + ": " + innere + " innere Klasse(n) werden nicht angezeigt.");
+        }
+        return k;
+    }
+
+    /** Liest ein Feld und entscheidet: Attribut oder Linie zu einer bekannten Klasse? */
+    private static KlassenModell.Feld feld(TypeDeclaration<?> t, FieldDeclaration f, VariableDeclarator v,
+            String sicht, Set<String> bekannt, boolean schnittstelle) {
+        String typ = v.getType().asString();
+        String start = v.getInitializer().map(Object::toString).orElse(null);
+        if (start != null && (start.length() > 40 || start.contains("\n"))) {
+            start = null; // lange Startwerte nicht ins Diagramm übernehmen
+        }
+        boolean statisch = f.isStatic() || schnittstelle;
+        Ziel ziel = ziel(v.getType());
+        if (ziel == null || !bekannt.contains(ziel.name) || statisch) {
+            return new KlassenModell.Feld(sicht, v.getNameAsString(), typ, start, statisch,
+                    null, null, false, false);
+        }
+        String art = marke(f).orElseGet(() -> wirdErzeugt(t, v, ziel.name) ? "Komposition" : "Assoziation");
+        return new KlassenModell.Feld(sicht, v.getNameAsString(), typ, start, false,
+                art, ziel.name, ziel.viele, ziel.optional);
+    }
+
+    /** Verbundene Klasse eines Feldtyps. */
+    record Ziel(String name, boolean viele, boolean optional) {
+    }
+
+    /** List<Termin> -> Termin (viele), Termin[] -> Termin (viele), Optional<Termin> -> Termin (0..1). */
+    static Ziel ziel(Type typ) {
+        if (typ.isArrayType()) {
+            Type innen = typ.asArrayType().getElementType();
+            return innen.isClassOrInterfaceType()
+                    ? new Ziel(innen.asClassOrInterfaceType().getNameAsString(), true, false) : null;
+        }
+        if (!typ.isClassOrInterfaceType()) {
+            return null; // int, double, ...
+        }
+        ClassOrInterfaceType c = typ.asClassOrInterfaceType();
+        String name = c.getNameAsString();
+        Optional<NodeList<Type>> args = c.getTypeArguments();
+        if (args.isPresent() && !args.get().isEmpty()) {
+            Type letztes = args.get().get(args.get().size() - 1);
+            if (!letztes.isClassOrInterfaceType()) {
+                return null;
+            }
+            String innen = letztes.asClassOrInterfaceType().getNameAsString();
+            if (Typen.istSammlung(name) || name.endsWith("Map")) {
+                return new Ziel(innen, true, false);
+            }
+            if (name.equals("Optional")) {
+                return new Ziel(innen, false, true);
+            }
+            return null;
+        }
+        return new Ziel(name, false, false);
+    }
+
+    /** Liest "// UML: Komposition" aus dem Kommentar über dem Feld. */
+    private static Optional<String> marke(FieldDeclaration f) {
+        Optional<Comment> c = f.getComment();
+        if (c.isEmpty()) {
+            return Optional.empty();
+        }
+        Matcher m = MARKE.matcher(c.get().getContent());
+        if (!m.find()) {
+            return Optional.empty();
+        }
+        String w = m.group(1).toLowerCase();
+        return Optional.of(Character.toUpperCase(w.charAt(0)) + w.substring(1));
+    }
+
+    /**
+     * Faustregel für Komposition: Das Objekt wird im Feld selbst oder im
+     * Konstruktor mit "new" erzeugt und im Feld gespeichert (oder per add() eingefügt).
+     */
+    static boolean wirdErzeugt(TypeDeclaration<?> t, VariableDeclarator v, String zielName) {
+        String feld = v.getNameAsString();
+        if (v.getInitializer().isPresent() && v.getInitializer().get() instanceof ObjectCreationExpr o
+                && o.getType().getNameAsString().equals(zielName)) {
+            return true;
+        }
+        for (ConstructorDeclaration c : t.getConstructors()) {
+            for (ObjectCreationExpr o : c.findAll(ObjectCreationExpr.class)) {
+                if (!o.getType().getNameAsString().equals(zielName)) {
+                    continue;
+                }
+                var eltern = o.getParentNode().orElse(null);
+                if (eltern instanceof AssignExpr a && zielIst(a.getTarget().toString(), feld)) {
+                    return true;
+                }
+                if (eltern instanceof MethodCallExpr mc && mc.getScope().isPresent()
+                        && zielIst(mc.getScope().get().toString(), feld)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean zielIst(String ausdruck, String feld) {
+        return ausdruck.equals(feld) || ausdruck.equals("this." + feld);
+    }
+}

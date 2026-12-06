@@ -6,6 +6,7 @@ import com.rashid.umlstudio.model.Node;
 
 import javafx.geometry.Insets;
 import javafx.scene.control.Button;
+import javafx.scene.control.CheckBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
@@ -33,6 +34,9 @@ public class EigenschaftenPanel extends VBox {
     // NEU Schritt 11
     private final TextArea attributFeld = new TextArea();
     private final TextArea methodenFeld = new TextArea();
+
+    /** NEU (UML-Code-Abgleich): abstrakte Klasse ja/nein. */
+    private final CheckBox abstrakt = new CheckBox("Abstrakte Klasse");
 
     private final Label fehler = new Label();
     private final Button uebernehmen = new Button("Übernehmen");
@@ -73,7 +77,9 @@ public class EigenschaftenPanel extends VBox {
         uebernehmen.setMaxWidth(Double.MAX_VALUE);
         uebernehmen.setOnAction(e -> uebernehmen());
 
-        getChildren().addAll(titel, gitter,
+        abstrakt.setOnAction(e -> controller.abstraktSetzen(aktuell, abstrakt.isSelected()));
+
+        getChildren().addAll(titel, gitter, abstrakt,
                 new Label("Attribute (eine Zeile pro Eintrag):"), attributFeld,
                 new Label("Methoden (eine Zeile pro Eintrag):"), methodenFeld,
                 uebernehmen, fehler);
@@ -117,6 +123,9 @@ public class EigenschaftenPanel extends VBox {
         attributFeld.setDisable(!klasse);
         methodenFeld.setDisable(!klasse);
         uebernehmen.setDisable(!an);
+        // NEU: nur echte Klassen können abstrakt sein
+        abstrakt.setDisable(n == null || !"class".equals(n.getKind()));
+        abstrakt.setSelected(KlassenInhalt.istAbstrakt(n));
 
         if (n == null) {
             nameFeld.clear();

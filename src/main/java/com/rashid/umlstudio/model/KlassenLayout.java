@@ -41,9 +41,28 @@ public record KlassenLayout(double kopf, double attributHoehe, double methodenHo
         };
     }
 
+    /**
+     * NEU (UML-Code-Abgleich): wie {@link #stereotyp(String)}, zeigt aber
+     * bei abstrakten Klassen zusätzlich «abstract».
+     */
+    public static String stereotypVon(Node n) {
+        if (n == null) {
+            return null;
+        }
+        if (KlassenInhalt.istAbstrakt(n)) {
+            return "«abstract»";
+        }
+        return stereotyp(n.getKind());
+    }
+
     /** Höhe des Namensabschnitts für die Elementart. */
     public static double kopfHoehe(String kind) {
         return stereotyp(kind) == null ? KOPF : KOPF_MIT_STEREOTYP;
+    }
+
+    /** NEU: Höhe des Namensabschnitts für ein Element (beachtet «abstract»). */
+    public static double kopfHoeheVon(Node n) {
+        return stereotypVon(n) == null ? KOPF : KOPF_MIT_STEREOTYP;
     }
 
     /** Benötigte Höhe eines Abschnitts mit der angegebenen Zeilenzahl. */
@@ -57,7 +76,7 @@ public record KlassenLayout(double kopf, double attributHoehe, double methodenHo
      * Klasse sieht daher genauso aus wie vor Schritt 11.
      */
     public static KlassenLayout fuer(Node n) {
-        double kopf = kopfHoehe(n.getKind());
+        double kopf = kopfHoeheVon(n); // GEÄNDERT: beachtet «abstract»
         double attribute = abschnittHoehe(KlassenInhalt.attribute(n).size());
         double methoden = abschnittHoehe(KlassenInhalt.methoden(n).size());
         double frei = n.getH() - kopf - attribute - methoden;
@@ -70,7 +89,7 @@ public record KlassenLayout(double kopf, double attributHoehe, double methodenHo
 
     /** Kleinste Höhe, bei der alle Zeilen in den Kasten passen. */
     public static double mindestHoehe(Node n) {
-        return kopfHoehe(n.getKind())
+        return kopfHoeheVon(n)
                 + abschnittHoehe(KlassenInhalt.attribute(n).size())
                 + abschnittHoehe(KlassenInhalt.methoden(n).size());
     }
@@ -78,7 +97,7 @@ public record KlassenLayout(double kopf, double attributHoehe, double methodenHo
     /** Geschätzte kleinste Breite für Name, Stereotyp und längste Zeile. */
     public static double mindestBreite(Node n) {
         int zeichen = laenge(n.getName());
-        zeichen = Math.max(zeichen, laenge(stereotyp(n.getKind())));
+        zeichen = Math.max(zeichen, laenge(stereotypVon(n)));
         for (String zeile : KlassenInhalt.attribute(n)) {
             zeichen = Math.max(zeichen, laenge(zeile));
         }

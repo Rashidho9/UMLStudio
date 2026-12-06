@@ -9,6 +9,7 @@ import com.rashid.umlstudio.model.Edge;
 import com.rashid.umlstudio.model.KlassenInhalt;
 import com.rashid.umlstudio.model.KlassenLayout;
 import com.rashid.umlstudio.model.Node;
+import com.rashid.umlstudio.model.VerbindungsDaten;
 
 import javafx.geometry.VPos;
 import javafx.scene.SnapshotParameters;
@@ -306,7 +307,7 @@ public class DiagramView extends Pane {
                 g.fillRect(x, y, w, h);
                 g.strokeRect(x, y, w, h);
 
-                String stereotyp = KlassenLayout.stereotyp(n.getKind());
+                String stereotyp = KlassenLayout.stereotypVon(n); // GEÄNDERT: auch «abstract»
                 if (stereotyp != null) {
                     text(g, stereotyp, x + w / 2, y + 12, false);
                     text(g, n.getName(), x + w / 2, y + 28, true);
@@ -391,6 +392,30 @@ public class DiagramView extends Pane {
                     (a[0] + b[0]) / 2,
                     (a[1] + b[1]) / 2 - 10, false);
         }
+
+        // NEU (UML-Code-Abgleich): Multiplizität und Rolle an beiden Enden
+        if (VerbindungsDaten.istBeziehung(art)) {
+            String richtung = VerbindungsDaten.richtungGesetzt(kante);
+            if (art.equals("association") && richtung.equals(VerbindungsDaten.RICHTUNG_ZIEL)) {
+                offenerPfeil(g, a, b);
+            } else if (art.equals("association") && richtung.equals(VerbindungsDaten.RICHTUNG_QUELLE)) {
+                offenerPfeil(g, b, a);
+            }
+            endText(g, VerbindungsDaten.multZiel(kante), Geometrie.endBeschriftung(b, a, 10));
+            endText(g, VerbindungsDaten.rolleZiel(kante), Geometrie.endBeschriftung(b, a, -10));
+            endText(g, VerbindungsDaten.multQuelle(kante), Geometrie.endBeschriftung(a, b, 10));
+            endText(g, VerbindungsDaten.rolleQuelle(kante), Geometrie.endBeschriftung(a, b, -10));
+        }
+    }
+
+    /** NEU: kleine Beschriftung am Linienende (leere Texte werden übersprungen). */
+    private void endText(GraphicsContext g, String s, double[] p) {
+        if (s == null || s.isBlank()) {
+            return;
+        }
+        g.setFill(Color.web("#37474f"));
+        g.setFont(Font.font("Segoe UI", FontWeight.NORMAL, 11));
+        g.fillText(s, p[0], p[1]);
     }
 
     /** Zeichnet ein hohles Dreieck mit der Spitze bei b. */

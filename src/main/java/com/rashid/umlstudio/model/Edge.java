@@ -46,7 +46,16 @@ public class Edge {
     public String getSourceId() { return sourceId; }
     public String getTargetId() { return targetId; }
     public String getName() { return name; }
-    public Map<String, Object> getProps() { return props; }
+    /**
+     * Liefert die freien Eigenschaften, z. B. Multiplizitäten.
+     * GEÄNDERT (UML-Code-Abgleich): nie null, auch wenn die Datei "props": null enthält.
+     */
+    public Map<String, Object> getProps() {
+        if (props == null) {
+            props = new HashMap<>();
+        }
+        return props;
+    }
 
     /** Setzt die Beschriftung; null wird zu einem leeren Text. */
     public void setName(String name) {

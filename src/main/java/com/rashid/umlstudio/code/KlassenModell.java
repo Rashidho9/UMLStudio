@@ -1,0 +1,94 @@
+package com.rashid.umlstudio.code;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Zwischenmodell einer Java-Klasse. Es liegt zwischen Diagramm und Code:
+ * Diagramm -> KlassenModell -> Java-Code und Java-Code -> KlassenModell -> Diagramm.
+ */
+public final class KlassenModell {
+
+    /** Art des Typs. */
+    public enum Art { KLASSE, SCHNITTSTELLE, AUFZAEHLUNG }
+
+    /**
+     * Ein Feld (field) der Klasse. Ist zielKlasse gesetzt, ist das Feld eine
+     * Beziehung (Linie im Diagramm) zu dieser Klasse.
+     *
+     * @param umlArt     "Komposition", "Aggregation", "Assoziation" oder null (normales Attribut)
+     * @param zielKlasse einfacher Name der verbundenen Klasse oder null
+     * @param viele      true bei Multiplizität * (Liste), false bei 1 / 0..1
+     * @param optional   true bei 0..1 (z. B. Optional im Code)
+     */
+    public record Feld(String sichtbarkeit, String name, String typ, String startwert,
+            boolean statisch, String umlArt, String zielKlasse, boolean viele, boolean optional) {
+
+        /** true, wenn das Feld im Diagramm eine Linie ist. */
+        public boolean istBeziehung() {
+            return zielKlasse != null;
+        }
+    }
+
+    private final String knotenId;
+    private final String paket;
+    private final String name;
+    private final Art art;
+    private boolean abstrakt;
+    private String oberklasse;
+    private final List<String> schnittstellen = new ArrayList<>();
+    private final List<Feld> felder = new ArrayList<>();
+    private final List<UmlZeilen.Methode> methoden = new ArrayList<>();
+    private final List<String> enumWerte = new ArrayList<>();
+    private String alterVollerName;
+
+    /**
+     * @param knotenId ID des Diagrammelements (oder null beim Lesen aus Code)
+     * @param paket    Java-Paket, "" = Standardpaket
+     * @param name     Klassenname
+     * @param art      Klasse, Schnittstelle oder Aufzählung
+     */
+    public KlassenModell(String knotenId, String paket, String name, Art art) {
+        this.knotenId = knotenId;
+        this.paket = paket == null ? "" : paket;
+        this.name = name;
+        this.art = art;
+    }
+
+    /** Voller Name mit Paket, z. B. "com.firma.Kunde". */
+    public String vollerName() {
+        return paket.isEmpty() ? name : paket + "." + name;
+    }
+
+    /** Sucht ein Feld über seinen Namen. */
+    public Feld feld(String feldName) {
+        return felder.stream().filter(f -> f.name().equals(feldName)).findFirst().orElse(null);
+    }
+
+    /** true, wenn eine Methode mit derselben Signatur existiert. */
+    public boolean hatMethode(String signatur) {
+        return methoden.stream().anyMatch(m -> m.signatur().equals(signatur));
+    }
+
+    public String getKnotenId() { return knotenId; }
+    public String getPaket() { return paket; }
+    public String getName() { return name; }
+    public Art getArt() { return art; }
+    public boolean isAbstrakt() { return abstrakt; }
+    public void setAbstrakt(boolean abstrakt) { this.abstrakt = abstrakt; }
+    public String getOberklasse() { return oberklasse; }
+    public void setOberklasse(String oberklasse) { this.oberklasse = oberklasse; }
+    /** Bei Klassen: implements-Liste; bei Schnittstellen: extends-Liste. */
+    public List<String> getSchnittstellen() { return schnittstellen; }
+    public List<Feld> getFelder() { return felder; }
+    public List<UmlZeilen.Methode> getMethoden() { return methoden; }
+    public List<String> getEnumWerte() { return enumWerte; }
+    /** Voller Name beim letzten Import/Erzeugen (zum Erkennen von Umbenennungen) oder null. */
+    public String getAlterVollerName() { return alterVollerName; }
+    public void setAlterVollerName(String alterVollerName) { this.alterVollerName = alterVollerName; }
+
+    @Override
+    public String toString() {
+        return art + " " + vollerName();
+    }
+}

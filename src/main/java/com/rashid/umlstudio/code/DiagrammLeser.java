@@ -1,0 +1,280 @@
+package com.rashid.umlstudio.code;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import com.rashid.umlstudio.model.Diagram;
+import com.rashid.umlstudio.model.Edge;
+import com.rashid.umlstudio.model.KlassenInhalt;
+import com.rashid.umlstudio.model.Node;
+import com.rashid.umlstudio.model.VerbindungsDaten;
+
+/**
+ * Richtung UML -> Code, Teil 1: liest das Klassendiagramm und baut daraus
+ * {@link KlassenModell}-Objekte. Linien werden dabei zu Feldern übersetzt:
+ * <ul>
+ * <li>Vererbung: extends</li>
+ * <li>Realisierung: implements</li>
+ * <li>Assoziation/Aggregation/Komposition: Feld in der Klasse am navigierbaren Ende,
+ *     bei Multiplizität * als {@code List<...>}</li>
+ * </ul>
+ */
+public final class DiagrammLeser {
+
+    /** Voller Klassenname beim letzten Import/Erzeugen (stabile Zuordnung). */
+    public static final String JAVA_KLASSE = "javaKlasse";
+    /** Oberklasse, die nicht im Diagramm liegt, z. B. "JFrame". */
+    public static final String JAVA_EXTENDS = "javaExtends";
+    /** Schnittstellen, die nicht im Diagramm liegen, z. B. ["Serializable"]. */
+    public static final String JAVA_IMPLEMENTS = "javaImplements";
+
+    /** Ergebnis: gelesene Klassen, Fehler (Klasse übersprungen) und Hinweise. */
+    public record Ergebnis(List<KlassenModell> klassen, List<String> fehler, List<String> hinweise) {
+
+        /** Klassenname -> Paket, für Importe. */
+        public Map<String, String> paketeNachName() {
+            Map<String, String> m = new LinkedHashMap<>();
+            for (KlassenModell k : klassen) {
+                m.putIfAbsent(k.getName(), k.getPaket());
+            }
+            return m;
+        }
+
+        /** Sucht eine Klasse über den einfachen Namen. */
+        public KlassenModell klasse(String name) {
+            return klassen.stream().filter(k -> k.getName().equals(name)).findFirst().orElse(null);
+        }
+    }
+
+    private DiagrammLeser() {
+    }
+
+    /**
+     * Liest alle Klassen, Schnittstellen und Aufzählungen des Diagramms.
+     *
+     * @param basisPaket optionales Paket vor allen Paketen, z. B. "com.rashid" ("" = keins)
+     */
+    public static Ergebnis lesen(Diagram diagram, String basisPaket) {
+        List<String> fehler = new ArrayList<>();
+        List<String> hinweise = new ArrayList<>();
+        Map<String, KlassenModell> nachKnoten = new LinkedHashMap<>();
+        Set<String> vergeben = new HashSet<>();
+        String basis = basisPaket == null ? "" : basisPaket.trim();
+        if (!Typen.istPaketName(basis)) {
+            fehler.add("Basispaket '" + basis + "' ist kein gültiger Paketname.");
+            return new Ergebnis(List.of(), fehler, hinweise);
+        }
+
+        // 1. Elemente -> Klassen
+        for (Node n : diagram.getNodes()) {
+            KlassenModell.Art art = art(n.getKind());
+            if (art == null) {
+                continue; // Pakete und Notizen werden nicht zu Klassen
+            }
+            String name = n.getName().trim();
+            if (!Typen.istName(name)) {
+                fehler.add("'" + name + "' ist kein gültiger Java-Klassenname (keine Leerzeichen, "
+                        + "nicht mit Ziffer beginnen). Wurde übersprungen.");
+                continue;
+            }
+            String paket = paket(diagram, n, basis);
+            if (!Typen.istPaketName(paket)) {
+                fehler.add("Paket '" + paket + "' von '" + name + "' ist ungültig. Wurde übersprungen.");
+                continue;
+            }
+            KlassenModell k = new KlassenModell(n.getId(), paket, name, art);
+            if (!vergeben.add(k.vollerName())) {
+                fehler.add("Die Klasse '" + k.vollerName() + "' gibt es zweimal. Die zweite wurde übersprungen.");
+                continue;
+            }
+            k.setAbstrakt(KlassenInhalt.istAbstrakt(n));
+            Object alt = n.getProps().get(JAVA_KLASSE);
+            k.setAlterVollerName(alt == null ? null : String.valueOf(alt));
+            inhaltLesen(n, k, hinweise);
+            nachKnoten.put(n.getId(), k);
+        }
+
+        // 2. Verbindungen -> extends, implements, Felder
+        for (Edge e : diagram.getEdges()) {
+            KlassenModell quelle = nachKnoten.get(e.getSourceId());
+            KlassenModell ziel = nachKnoten.get(e.getTargetId());
+            if (quelle == null || ziel == null) {
+                continue;
+            }
+            switch (e.getKind()) {
+                case "generalization" -> vererbung(quelle, ziel, hinweise);
+                case "realization" -> realisierung(quelle, ziel, hinweise);
+                case "association", "aggregation", "composition" -> beziehung(e, quelle, ziel, hinweise);
+                default -> {
+                    // Abhängigkeit und Notizverbindung erzeugen keinen Code.
+                }
+            }
+        }
+
+        // 3. Oberklassen und Schnittstellen außerhalb des Diagramms (aus dem Import)
+        for (Node n : diagram.getNodes()) {
+            KlassenModell k = nachKnoten.get(n.getId());
+            if (k == null) {
+                continue;
+            }
+            Object ext = n.getProps().get(JAVA_EXTENDS);
+            if (ext != null && k.getOberklasse() == null && k.getArt() == KlassenModell.Art.KLASSE) {
+                k.setOberklasse(String.valueOf(ext));
+            }
+            if (n.getProps().get(JAVA_IMPLEMENTS) instanceof List<?> liste) {
+                for (Object s : liste) {
+                    String typ = String.valueOf(s);
+                    if (!k.getSchnittstellen().contains(typ)) {
+                        k.getSchnittstellen().add(typ);
+                    }
+                }
+            }
+        }
+        return new Ergebnis(List.copyOf(nachKnoten.values()), fehler, hinweise);
+    }
+
+    /** Elementart -> Art im Code, null bei Paket oder Notiz. */
+    static KlassenModell.Art art(String kind) {
+        if (kind == null) {
+            return null;
+        }
+        return switch (kind) {
+            case "class" -> KlassenModell.Art.KLASSE;
+            case "interface" -> KlassenModell.Art.SCHNITTSTELLE;
+            case "enum" -> KlassenModell.Art.AUFZAEHLUNG;
+            default -> null;
+        };
+    }
+
+    /** Paket aus den umgebenden Paket-Elementen, z. B. model in shop ergibt "shop.model". */
+    static String paket(Diagram d, Node n, String basis) {
+        List<String> teile = new ArrayList<>();
+        String parentId = n.getParentId();
+        Set<String> gesehen = new HashSet<>(); // Schutz vor kaputten Zyklen
+        while (parentId != null && gesehen.add(parentId)) {
+            Node eltern = d.node(parentId).orElse(null);
+            if (eltern == null) {
+                break;
+            }
+            if ("package".equals(eltern.getKind()) && !eltern.getName().isBlank()) {
+                teile.add(0, eltern.getName().trim());
+            }
+            parentId = eltern.getParentId();
+        }
+        if (!basis.isEmpty()) {
+            teile.add(0, basis);
+        }
+        return String.join(".", teile);
+    }
+
+    private static void inhaltLesen(Node n, KlassenModell k, List<String> hinweise) {
+        for (String zeile : KlassenInhalt.attribute(n)) {
+            // Bei Aufzählungen ist eine Zeile ohne ":" ein Wert, z. B. "OFFEN".
+            if (k.getArt() == KlassenModell.Art.AUFZAEHLUNG && !zeile.contains(":")
+                    && Typen.istName(zeile.replaceFirst("^[+\\-#~]\\s*", "").trim())) {
+                k.getEnumWerte().add(zeile.replaceFirst("^[+\\-#~]\\s*", "").trim());
+                continue;
+            }
+            UmlZeilen.Attribut a = UmlZeilen.attribut(zeile);
+            if (a == null) {
+                hinweise.add(k.getName() + ": Attribut '" + zeile + "' nicht verstanden, übersprungen.");
+                continue;
+            }
+            String typ = a.typ();
+            if (typ == null) {
+                typ = "Object";
+                hinweise.add(k.getName() + ": Attribut '" + a.name() + "' hat keinen Typ, Object wird verwendet.");
+            }
+            if (k.feld(a.name()) != null) {
+                hinweise.add(k.getName() + ": Attribut '" + a.name() + "' doppelt, nur das erste zählt.");
+                continue;
+            }
+            k.getFelder().add(new KlassenModell.Feld(a.sichtbarkeit(), a.name(), typ,
+                    a.startwert(), a.statisch(), null, null, false, false));
+        }
+        for (String zeile : KlassenInhalt.methoden(n)) {
+            UmlZeilen.Methode m = UmlZeilen.methode(zeile);
+            if (m == null) {
+                hinweise.add(k.getName() + ": Methode '" + zeile + "' nicht verstanden, übersprungen.");
+                continue;
+            }
+            if (k.hatMethode(m.signatur())) {
+                hinweise.add(k.getName() + ": Methode '" + m.signatur() + "' doppelt, nur die erste zählt.");
+                continue;
+            }
+            k.getMethoden().add(m);
+        }
+    }
+
+    private static void vererbung(KlassenModell kind, KlassenModell eltern, List<String> hinweise) {
+        if (kind.getArt() == KlassenModell.Art.KLASSE && eltern.getArt() == KlassenModell.Art.KLASSE) {
+            if (kind.getOberklasse() != null) {
+                hinweise.add(kind.getName() + ": Java erlaubt nur eine Oberklasse. '"
+                        + eltern.getName() + "' wird ignoriert.");
+            } else {
+                kind.setOberklasse(eltern.getName());
+            }
+        } else if (kind.getArt() == KlassenModell.Art.SCHNITTSTELLE
+                && eltern.getArt() == KlassenModell.Art.SCHNITTSTELLE) {
+            kind.getSchnittstellen().add(eltern.getName()); // interface A extends B
+        } else {
+            hinweise.add("Vererbung von '" + kind.getName() + "' nach '" + eltern.getName()
+                    + "' passt nicht zusammen (z. B. Klasse erbt von Schnittstelle). Bitte Realisierung verwenden.");
+        }
+    }
+
+    private static void realisierung(KlassenModell klasse, KlassenModell schnittstelle, List<String> hinweise) {
+        if (klasse.getArt() != KlassenModell.Art.SCHNITTSTELLE
+                && schnittstelle.getArt() == KlassenModell.Art.SCHNITTSTELLE) {
+            klasse.getSchnittstellen().add(schnittstelle.getName());
+        } else {
+            hinweise.add("Realisierung von '" + klasse.getName() + "' nach '" + schnittstelle.getName()
+                    + "': Das Ziel muss eine Schnittstelle sein.");
+        }
+    }
+
+    private static void beziehung(Edge e, KlassenModell quelle, KlassenModell ziel, List<String> hinweise) {
+        String art = switch (e.getKind()) {
+            case "composition" -> "Komposition";
+            case "aggregation" -> "Aggregation";
+            default -> "Assoziation";
+        };
+        if (VerbindungsDaten.zumZielNavigierbar(e)) {
+            feldHinzufuegen(quelle, ziel, VerbindungsDaten.multZiel(e),
+                    VerbindungsDaten.rolleZiel(e), art, hinweise);
+        }
+        if (VerbindungsDaten.zurQuelleNavigierbar(e)) {
+            // Die Rückrichtung ist nie das "Ganze", daher immer Assoziation.
+            feldHinzufuegen(ziel, quelle, VerbindungsDaten.multQuelle(e),
+                    VerbindungsDaten.rolleQuelle(e), "Assoziation", hinweise);
+        }
+    }
+
+    /** Legt das Feld für ein navigierbares Ende an. */
+    private static void feldHinzufuegen(KlassenModell besitzer, KlassenModell ziel, String mult,
+            String rolle, String art, List<String> hinweise) {
+        boolean viele = VerbindungsDaten.istViele(mult);
+        boolean optional = mult != null && mult.trim().startsWith("0") && !viele;
+        String name = rolle;
+        if (name == null || name.isBlank()) {
+            name = viele ? Typen.kleinAnfang(ziel.getName()) + "Liste" : Typen.kleinAnfang(ziel.getName());
+            String basis = name;
+            int nr = 2;
+            while (besitzer.feld(name) != null) {
+                name = basis + nr++;
+            }
+        } else if (besitzer.feld(name) != null) {
+            hinweise.add(besitzer.getName() + ": Feld '" + name
+                    + "' gibt es schon. Die Linie zu '" + ziel.getName() + "' wird nicht als Feld erzeugt.");
+            return;
+        }
+        String typ = viele ? "List<" + ziel.getName() + ">" : ziel.getName();
+        String start = viele ? "new ArrayList<>()" : null;
+        besitzer.getFelder().add(new KlassenModell.Feld("-", name, typ, start, false,
+                art, ziel.getName(), viele, optional));
+    }
+}
