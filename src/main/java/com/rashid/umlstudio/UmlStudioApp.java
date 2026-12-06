@@ -311,6 +311,11 @@ public class UmlStudioApp extends Application {
         if (ordner == null) {
             return;
         }
+        Optional<String> warnung = JavaGenerator.zielWarnung(ordner);
+        if (warnung.isPresent() && !CodeDialoge.nachfragen(stage, "Zielordner prüfen",
+                "Dieser Ordner sieht unpassend aus.", warnung.get())) {
+            return;
+        }
         Optional<String> basis = CodeDialoge.basisPaket(stage);
         if (basis.isEmpty()) {
             return; // abgebrochen

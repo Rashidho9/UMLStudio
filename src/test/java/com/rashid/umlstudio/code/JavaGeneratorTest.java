@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Optional;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -133,8 +134,65 @@ class JavaGeneratorTest {
         assertTrue(Files.exists(projekt.resolve("src/com/rashid/Kunde.java")));
         assertTrue(Files.exists(projekt.resolve(".project")));
         assertTrue(Files.exists(projekt.resolve(".classpath")));
-        assertEquals(8, geschrieben.size(), "6 Klassen + .project + .classpath");
+        Path prefs = JavaGenerator.jdtPrefsDatei(projekt);
+        assertTrue(Files.exists(prefs), "Eclipse-Compiler-Einstellungen fehlen");
+        String prefsText = Files.readString(prefs);
+        assertTrue(prefsText.contains("org.eclipse.jdt.core.compiler.compliance=21"));
+        assertTrue(prefsText.contains("org.eclipse.jdt.core.compiler.source=21"));
+        assertTrue(prefsText.contains("org.eclipse.jdt.core.compiler.codegen.targetPlatform=21"));
+        assertTrue(prefsText.contains("org.eclipse.jdt.core.compiler.release=enabled"));
+        assertEquals(9, geschrieben.size(), "6 Klassen + .project + .classpath + JDT-Einstellungen");
         kompiliert(projekt.resolve("src"), temp.resolve("klassen"));
+    }
+
+    @Test
+    void vorhandeneJdtEinstellungenWerdenNichtUeberschrieben() throws Exception {
+        Path projekt = temp.resolve("MitPrefs");
+        Path prefs = JavaGenerator.jdtPrefsDatei(projekt);
+        datei(projekt, ".settings/org.eclipse.jdt.core.prefs", "eclipse.preferences.version=1\nalt=ja\n");
+        JavaGenerator.Plan plan = JavaGenerator.planen(d, projekt, "");
+        assertFalse(plan.neueDateien().containsKey(prefs), "vorhandene prefs dürfen nicht im Plan stehen");
+        JavaGenerator.schreiben(plan);
+        assertEquals("eclipse.preferences.version=1\nalt=ja\n", Files.readString(prefs));
+    }
+
+    @Test
+    void zielWarnungBeiSrcOderBin() throws Exception {
+        Path src = temp.resolve("src");
+        Files.createDirectories(src);
+        Optional<String> wSrc = JavaGenerator.zielWarnung(src);
+        assertTrue(wSrc.isPresent());
+        assertTrue(wSrc.get().contains("src"));
+        assertTrue(wSrc.get().contains("Projektordner"));
+
+        Path bin = temp.resolve("BIN");
+        Files.createDirectories(bin);
+        Optional<String> wBin = JavaGenerator.zielWarnung(bin);
+        assertTrue(wBin.isPresent());
+        assertTrue(wBin.get().toLowerCase().contains("bin"));
+
+        Path ok = temp.resolve("kurs");
+        Files.createDirectories(ok);
+        assertTrue(JavaGenerator.zielWarnung(ok).isEmpty(), "ein normaler Projektordner soll keine Warnung geben");
+        assertTrue(JavaGenerator.zielWarnung(null).isEmpty());
+    }
+
+    @Test
+    void zielWarnungBeiUebergeordnetemEclipseProjekt() throws Exception {
+        Path eclipse = temp.resolve("MeinProjekt");
+        Files.createDirectories(eclipse);
+        Files.writeString(eclipse.resolve(".project"), "<projectDescription/>");
+        Path unter = eclipse.resolve("src");
+        Files.createDirectories(unter);
+
+        // Der Projektordner selbst ist der richtige Zielort.
+        assertTrue(JavaGenerator.zielWarnung(eclipse).isEmpty());
+
+        Optional<String> w = JavaGenerator.zielWarnung(unter);
+        assertTrue(w.isPresent());
+        assertTrue(w.get().contains("src"));
+        assertTrue(w.get().contains("MeinProjekt"), w.get());
+        assertTrue(w.get().contains("Trotzdem diesen Ordner verwenden?"));
     }
 
     @Test

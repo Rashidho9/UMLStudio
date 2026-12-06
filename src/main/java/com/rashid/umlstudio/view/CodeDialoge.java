@@ -17,7 +17,8 @@ public final class CodeDialoge {
             UML zu Code (Java-Code erzeugen):
               1. Klassen zeichnen, Attribute und Methoden eintragen.
               2. Linie anklicken, rechts Multiplizität (z. B. *) und Rolle eintragen.
-              3. Code > Java-Code erzeugen …, Zielordner wählen.
+              3. Code > Java-Code erzeugen …, den Projektordner wählen
+                 (nicht den Unterordner src oder bin). Der Code ist für Java 21.
               4. Vorschau lesen, "Übernehmen" klicken.
               5. In Eclipse: Datei > Importieren > Vorhandene Projekte (bei neuem Ordner)
                  oder F5 im Projekt drücken.
@@ -39,6 +40,19 @@ public final class CodeDialoge {
             """;
 
     private CodeDialoge() {
+    }
+
+    /**
+     * Warnfrage mit "Trotzdem fortfahren" und "Abbrechen".
+     *
+     * @return true, wenn weitergemacht werden soll
+     */
+    public static boolean nachfragen(Window eigentuemer, String titel, String kopf, String text) {
+        ButtonType ja = new ButtonType("Trotzdem fortfahren", ButtonBar.ButtonData.OK_DONE);
+        ButtonType nein = new ButtonType("Abbrechen", ButtonBar.ButtonData.CANCEL_CLOSE);
+        Alert a = new Alert(Alert.AlertType.WARNING, "", ja, nein);
+        einrichten(a, eigentuemer, titel, kopf, text);
+        return a.showAndWait().orElse(nein) == ja;
     }
 
     /**

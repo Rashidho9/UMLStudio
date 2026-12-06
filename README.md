@@ -43,9 +43,14 @@ ein Diagramm machen und beides sicher abgleichen.
 
 ### Menü „Code“
 1. **Java-Code erzeugen …**
-   Ordner wählen (z. B. einen leeren Ordner im Eclipse-Workspace) und Basis-Paket eingeben.
+   Den **Projektordner** wählen (z. B. einen leeren Ordner im Eclipse-Workspace),
+   nicht den Unterordner `src` oder `bin`. Danach das Basis-Paket eingeben.
    Die Vorschau zeigt alle neuen Dateien. „Übernehmen“ schreibt sie, „Abbrechen“ schreibt nichts.
-   Ist der Ordner leer, werden auch `.project` und `.classpath` für Eclipse angelegt
+   Sieht der Ordner unpassend aus (Name `src`/`bin` oder innerhalb eines anderen Eclipse-Projekts),
+   erscheint zuerst eine Warnung.
+   Ist der Ordner leer, werden auch `.project`, `.classpath` und
+   `.settings/org.eclipse.jdt.core.prefs` für Eclipse angelegt. Damit bleibt der Compiler
+   auf **Java 21**, auch wenn der Eclipse-Arbeitsbereich eine neuere Version als Standard hat
    (danach in Eclipse: *File → Import → Existing Projects into Workspace*).
 2. **Aus Java-Code importieren …**
    Projektordner wählen. UMLStudio liest `src/main/java`, sonst `src`, sonst den Ordner selbst

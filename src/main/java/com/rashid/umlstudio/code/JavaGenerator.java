@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 import com.rashid.umlstudio.code.KlassenModell.Art;
@@ -86,8 +87,55 @@ public final class JavaGenerator {
             String name = projekt.getFileName() == null ? "JavaProjekt" : projekt.getFileName().toString();
             neu.put(projekt.resolve(".project"), eclipseProject(name));
             neu.put(projekt.resolve(".classpath"), eclipseClasspath());
+            // Compiler fest auf Java 21, unabhängig von der Eclipse-Standard-Einstellung.
+            Path prefs = jdtPrefsDatei(projekt);
+            if (!Files.exists(prefs)) {
+                neu.put(prefs, eclipseJdtPrefs());
+            }
         }
         return new Plan(projekt, quelle, neu, vorhanden, gelesen.fehler(), gelesen.hinweise());
+    }
+
+    /**
+     * Prüft, ob der Zielordner wahrscheinlich falsch gewählt ist
+     * (Unterordner src/bin oder innerhalb eines anderen Eclipse-Projekts).
+     *
+     * @return Warntext, oder leer wenn der Ordner in Ordnung wirkt
+     */
+    public static Optional<String> zielWarnung(Path projekt) {
+        if (projekt == null) {
+            return Optional.empty();
+        }
+        StringBuilder sb = new StringBuilder();
+        Path name = projekt.getFileName();
+        if (name != null) {
+            String n = name.toString();
+            if (n.equalsIgnoreCase("src") || n.equalsIgnoreCase("bin")) {
+                sb.append("Der gewählte Ordner heißt \"").append(n).append("\". ")
+                  .append("Bitte den Projektordner wählen, nicht den Unterordner src oder bin. ")
+                  .append("Sonst landen die Java-Dateien im falschen Ordner (zum Beispiel src\\src) ")
+                  .append("und das Paket stimmt nicht.");
+            }
+        }
+        Path parent = projekt.toAbsolutePath().normalize().getParent();
+        while (parent != null) {
+            if (Files.isRegularFile(parent.resolve(".project"))) {
+                String pname = parent.getFileName() == null ? parent.toString() : parent.getFileName().toString();
+                if (sb.length() > 0) {
+                    sb.append("\n\n");
+                }
+                sb.append("Über dem gewählten Ordner liegt schon ein Eclipse-Projekt (\"")
+                  .append(pname).append("\"). ")
+                  .append("Vermutlich solltest du diesen Projektordner wählen, nicht einen Unterordner.");
+                break;
+            }
+            parent = parent.getParent();
+        }
+        if (sb.length() == 0) {
+            return Optional.empty();
+        }
+        sb.append("\n\nTrotzdem diesen Ordner verwenden?");
+        return Optional.of(sb.toString());
     }
 
     /**
@@ -459,5 +507,22 @@ public final class JavaGenerator {
                 + "org.eclipse.jdt.internal.debug.ui.launcher.StandardVMType/JavaSE-21\"/>\n"
                 + "\t<classpathentry kind=\"output\" path=\"bin\"/>\n"
                 + "</classpath>\n";
+    }
+
+    /** Pfad der Eclipse-Compiler-Einstellungen. */
+    static Path jdtPrefsDatei(Path projekt) {
+        return projekt.resolve(".settings").resolve("org.eclipse.jdt.core.prefs");
+    }
+
+    /**
+     * Hält den Compiler auf Java 21, auch wenn der Eclipse-Arbeitsbereich
+     * eine neuere Version als Standard hat.
+     */
+    static String eclipseJdtPrefs() {
+        return "eclipse.preferences.version=1\n"
+                + "org.eclipse.jdt.core.compiler.codegen.targetPlatform=21\n"
+                + "org.eclipse.jdt.core.compiler.compliance=21\n"
+                + "org.eclipse.jdt.core.compiler.release=enabled\n"
+                + "org.eclipse.jdt.core.compiler.source=21\n";
     }
 }
