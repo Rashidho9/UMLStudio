@@ -97,13 +97,21 @@ final class CodeEinfuegen {
     /** "implements Schnittstelle" bei Klasse oder Aufzählung. */
     Einfuegung implementsHinzufuegen(TypeDeclaration<?> t, String typ) {
         List<ClassOrInterfaceType> vorhanden = t instanceof ClassOrInterfaceDeclaration c
-                ? c.getImplementedTypes() : ((EnumDeclaration) t).getImplementedTypes();
+                ? c.getImplementedTypes()
+                : t instanceof com.github.javaparser.ast.body.RecordDeclaration r ? r.getImplementedTypes()
+                : ((EnumDeclaration) t).getImplementedTypes();
         if (!vorhanden.isEmpty()) {
             return new Einfuegung(ende(vorhanden.get(vorhanden.size() - 1)), ", " + typ);
         }
         int stelle = nachNameUndTypParametern(t);
         if (t instanceof ClassOrInterfaceDeclaration c && !c.getExtendedTypes().isEmpty()) {
             stelle = ende(c.getExtendedTypes().getLast().get());
+        }
+        if (t instanceof com.github.javaparser.ast.body.RecordDeclaration r) {
+            // NEU (Punkt 5): bei Records hinter die Klammer der Komponenten
+            int ab = r.getParameters().isEmpty() ? text.indexOf('(', ende(r.getName()))
+                    : ende(r.getParameters().getLast().get());
+            stelle = text.indexOf(')', ab) + 1;
         }
         return new Einfuegung(stelle, " implements " + typ);
     }

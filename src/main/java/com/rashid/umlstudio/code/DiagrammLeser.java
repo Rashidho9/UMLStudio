@@ -146,6 +146,7 @@ public final class DiagrammLeser {
             case "class" -> KlassenModell.Art.KLASSE;
             case "interface" -> KlassenModell.Art.SCHNITTSTELLE;
             case "enum" -> KlassenModell.Art.AUFZAEHLUNG;
+            case "record" -> KlassenModell.Art.RECORD; // NEU (Punkt 5)
             default -> null;
         };
     }
@@ -211,6 +212,12 @@ public final class DiagrammLeser {
                 hinweise.add(k.getName() + ": Methode '" + m.signatur() + "' doppelt, nur die erste zählt.");
                 continue;
             }
+            if (k.getArt() == KlassenModell.Art.RECORD && m.parameter().isEmpty()
+                    && k.feld(m.name()) != null && !k.feld(m.name()).statisch()) {
+                // NEU (Punkt 5): betrag() gibt es im Record automatisch
+                hinweise.add(k.getName() + ": '" + m.name() + "()' erzeugt Java bei Records automatisch.");
+                continue;
+            }
             k.getMethoden().add(m);
         }
     }
@@ -226,6 +233,9 @@ public final class DiagrammLeser {
         } else if (kind.getArt() == KlassenModell.Art.SCHNITTSTELLE
                 && eltern.getArt() == KlassenModell.Art.SCHNITTSTELLE) {
             kind.getSchnittstellen().add(eltern.getName()); // interface A extends B
+        } else if (kind.getArt() == KlassenModell.Art.RECORD) {
+            hinweise.add(kind.getName() + ": Records können nicht erben. Die Vererbung nach '"
+                    + eltern.getName() + "' wird ignoriert (Realisierung einer Schnittstelle geht).");
         } else {
             hinweise.add("Vererbung von '" + kind.getName() + "' nach '" + eltern.getName()
                     + "' passt nicht zusammen (z. B. Klasse erbt von Schnittstelle). Bitte Realisierung verwenden.");

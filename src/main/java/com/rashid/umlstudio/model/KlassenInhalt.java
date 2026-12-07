@@ -28,7 +28,7 @@ public final class KlassenInhalt {
     public static final int MAX_LAENGE = 120;
 
     /** Elementarten, die Attribute und Methoden haben dürfen. */
-    private static final Set<String> ARTEN = Set.of("class", "interface", "enum");
+    private static final Set<String> ARTEN = Set.of("class", "interface", "enum", "record");
 
     /** Optionale Sichtbarkeit (+ - # ~), optional "/" (abgeleitet), dann der Name. */
     private static final Pattern NAME = Pattern.compile(

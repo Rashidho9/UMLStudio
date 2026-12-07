@@ -27,6 +27,7 @@ import com.github.javaparser.ast.body.EnumConstantDeclaration;
 import com.github.javaparser.ast.body.EnumDeclaration;
 import com.github.javaparser.ast.body.FieldDeclaration;
 import com.github.javaparser.ast.body.MethodDeclaration;
+import com.github.javaparser.ast.body.RecordDeclaration;
 import com.github.javaparser.ast.body.TypeDeclaration;
 import com.github.javaparser.ast.body.VariableDeclarator;
 import com.github.javaparser.ast.comments.Comment;
@@ -135,7 +136,8 @@ public final class CodeLeser {
         Set<String> bekannt = new HashSet<>();
         for (Datei d : dateien) {
             for (TypeDeclaration<?> t : d.einheit().getTypes()) {
-                if (t instanceof ClassOrInterfaceDeclaration || t instanceof EnumDeclaration) {
+                if (t instanceof ClassOrInterfaceDeclaration || t instanceof EnumDeclaration
+                        || t instanceof RecordDeclaration) {
                     bekannt.add(t.getNameAsString());
                 }
             }
@@ -181,8 +183,25 @@ public final class CodeLeser {
             for (ClassOrInterfaceType s : e.getImplementedTypes()) {
                 k.getSchnittstellen().add(s.toString());
             }
+        } else if (t instanceof RecordDeclaration r) {
+            // NEU (Punkt 5): Records – Komponenten werden Attribute bzw. Linien
+            k = new KlassenModell(null, paket, r.getNameAsString(), KlassenModell.Art.RECORD);
+            for (ClassOrInterfaceType s : r.getImplementedTypes()) {
+                k.getSchnittstellen().add(s.toString());
+            }
+            for (com.github.javaparser.ast.body.Parameter p : r.getParameters()) {
+                String typ = p.getType().asString();
+                Ziel ziel = ziel(p.getType());
+                if (ziel != null && bekannt.contains(ziel.name)) {
+                    k.getFelder().add(new KlassenModell.Feld("-", p.getNameAsString(), typ, null, false,
+                            "Assoziation", ziel.name, ziel.viele, ziel.optional));
+                } else {
+                    k.getFelder().add(new KlassenModell.Feld("-", p.getNameAsString(), typ, null, false,
+                            null, null, false, false));
+                }
+            }
         } else {
-            hinweise.add(t.getNameAsString() + " (Record/Annotation) wird nicht unterstützt und übersprungen.");
+            hinweise.add(t.getNameAsString() + " (Annotation) wird nicht unterstützt und übersprungen.");
             return null;
         }
         k.setAlterVollerName(k.vollerName());

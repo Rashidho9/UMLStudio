@@ -210,9 +210,12 @@ public final class JavaGenerator {
             }
             etwas = true;
         }
-        if (!k.getFelder().isEmpty()) {
+        List<Feld> felderImRumpf = k.getArt() == Art.RECORD
+                ? k.getFelder().stream().filter(Feld::statisch).toList() // Komponenten stehen im Kopf
+                : k.getFelder();
+        if (!felderImRumpf.isEmpty()) {
             sb.append('\n');
-            for (Feld f : k.getFelder()) {
+            for (Feld f : felderImRumpf) {
                 sb.append(einruecken(feldCode(f, k.getArt(), k.mult(f.name()), k.gegenMult(f.name())), 1));
             }
             etwas = true;
@@ -248,6 +251,16 @@ public final class JavaGenerator {
             }
             case AUFZAEHLUNG -> {
                 sb.append("enum ").append(k.getName());
+                if (!k.getSchnittstellen().isEmpty()) {
+                    sb.append(" implements ").append(String.join(", ", k.getSchnittstellen()));
+                }
+            }
+            case RECORD -> { // NEU (Punkt 5): public record Geld(double betrag, String waehrung)
+                List<String> teile = new ArrayList<>();
+                for (Feld f : k.komponenten()) {
+                    teile.add(f.typ() + " " + f.name());
+                }
+                sb.append("record ").append(k.getName()).append('(').append(String.join(", ", teile)).append(')');
                 if (!k.getSchnittstellen().isEmpty()) {
                     sb.append(" implements ").append(String.join(", ", k.getSchnittstellen()));
                 }
@@ -345,6 +358,9 @@ public final class JavaGenerator {
         if (ueberschreiben && !konstruktor) {
             sb.append("@Override\n");
         }
+        if (konstruktor && k.getArt() == Art.RECORD) {
+            return recordKonstruktor(m, k);
+        }
         String sicht;
         if (schnittstelle) {
             sicht = ""; // in Schnittstellen automatisch public
@@ -398,6 +414,41 @@ public final class JavaGenerator {
                 sb.append(EIN).append("return ").append(Typen.standardwert(rueckgabe)).append(";\n");
             }
         }
+        sb.append("}\n");
+        return sb.toString();
+    }
+
+    /**
+     * NEU (Punkt 5): Konstruktor eines Records. Mit denselben Typen wie die
+     * Komponenten wird er kompakt ("public Geld { ... }"), sonst ruft er this(...) auf.
+     */
+    private static String recordKonstruktor(Methode m, KlassenModell k) {
+        List<Feld> komp = k.komponenten();
+        List<String> kompTypen = komp.stream().map(f -> Typen.normalisieren(f.typ())).toList();
+        List<String> parTypen = m.parameter().stream().map(p -> Typen.normalisieren(p.typ())).toList();
+        String sicht = UmlZeilen.javaSichtbarkeit(m.sichtbarkeit(), "public");
+        StringBuilder sb = new StringBuilder();
+        if (!sicht.isEmpty()) {
+            sb.append(sicht).append(' ');
+        }
+        if (kompTypen.equals(parTypen)) {
+            sb.append(k.getName()).append(" {\n");
+            sb.append(EIN).append("// TODO Werte prüfen (kompakter Konstruktor)\n");
+            sb.append("}\n");
+            return sb.toString();
+        }
+        List<String> teile = new ArrayList<>();
+        for (Parameter p : m.parameter()) {
+            teile.add(p.typ() + " " + p.name());
+        }
+        sb.append(k.getName()).append('(').append(String.join(", ", teile)).append(") {\n");
+        List<String> werte = new ArrayList<>();
+        for (Feld f : komp) {
+            Parameter passend = m.parameter().stream().filter(p -> p.name().equals(f.name())
+                    && Typen.normalisieren(p.typ()).equals(Typen.normalisieren(f.typ()))).findFirst().orElse(null);
+            werte.add(passend != null ? passend.name() : Typen.standardwert(f.typ()));
+        }
+        sb.append(EIN).append("this(").append(String.join(", ", werte)).append("); // TODO Werte prüfen\n");
         sb.append("}\n");
         return sb.toString();
     }
@@ -528,6 +579,7 @@ public final class JavaGenerator {
         return switch (k.getArt()) {
             case SCHNITTSTELLE -> "Schnittstelle";
             case AUFZAEHLUNG -> "Aufzählung";
+            case RECORD -> "Record";
             default -> k.isAbstrakt() ? "Abstrakte Klasse" : "Klasse";
         };
     }

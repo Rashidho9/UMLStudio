@@ -10,7 +10,12 @@ import java.util.List;
 public final class KlassenModell {
 
     /** Art des Typs. */
-    public enum Art { KLASSE, SCHNITTSTELLE, AUFZAEHLUNG }
+    public enum Art { KLASSE, SCHNITTSTELLE, AUFZAEHLUNG, RECORD }
+
+    /** NEU (Punkt 5): Komponenten eines Records = alle nicht statischen Felder. */
+    public List<Feld> komponenten() {
+        return felder.stream().filter(f -> !f.statisch()).toList();
+    }
 
     /**
      * Ein Feld (field) der Klasse. Ist zielKlasse gesetzt, ist das Feld eine

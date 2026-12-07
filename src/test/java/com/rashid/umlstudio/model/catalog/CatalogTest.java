@@ -14,7 +14,7 @@ class CatalogTest {
     void klassendiagrammIstVorhanden() {
         DiagramType typ = Catalog.typ(Catalog.KLASSENDIAGRAMM).orElseThrow();
         assertEquals("Klassendiagramm", typ.label());
-        assertEquals(5, typ.nodeKinds().size());
+        assertEquals(6, typ.nodeKinds().size()); // Punkt 5: + Record
         assertEquals(7, typ.edgeKinds().size());
     }
 

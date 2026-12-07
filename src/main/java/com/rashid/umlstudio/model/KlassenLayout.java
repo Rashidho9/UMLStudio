@@ -37,6 +37,7 @@ public record KlassenLayout(double kopf, double attributHoehe, double methodenHo
         return switch (kind) {
             case "interface" -> "«interface»";
             case "enum" -> "«enumeration»";
+            case "record" -> "«record»"; // NEU (Punkt 5)
             default -> null;
         };
     }

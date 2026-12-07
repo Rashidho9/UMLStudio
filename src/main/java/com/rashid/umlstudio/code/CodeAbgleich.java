@@ -297,7 +297,11 @@ public final class CodeAbgleich {
             }
         }
 
-        felderVergleichen(plan, k, typ, datei, paket, bekannte, ein, cu);
+        if (typ instanceof com.github.javaparser.ast.body.RecordDeclaration r) {
+            komponentenVergleichen(plan, k, r); // NEU (Punkt 5): nur Vorschläge
+        } else {
+            felderVergleichen(plan, k, typ, datei, paket, bekannte, ein, cu);
+        }
         methodenVergleichen(plan, k, typ, datei, paket, bekannte, alle, ein, cu);
     }
 
@@ -566,12 +570,37 @@ public final class CodeAbgleich {
         return false;
     }
 
+    /**
+     * NEU (Punkt 5): Record-Komponenten stehen im Kopf. Änderungen dort ändern
+     * alle Aufrufer, daher gibt es hier nur Vorschläge, keine automatische Änderung.
+     */
+    private static void komponentenVergleichen(Plan plan, KlassenModell k,
+            com.github.javaparser.ast.body.RecordDeclaration r) {
+        Map<String, String> code = new LinkedHashMap<>();
+        r.getParameters().forEach(p -> code.put(p.getNameAsString(), p.getType().asString()));
+        for (Feld f : k.komponenten()) {
+            String typ = code.remove(f.name());
+            if (typ == null) {
+                plan.vorschlaege.add(k.getName() + ": Komponente '" + f.name() + ": " + f.typ()
+                        + "' fehlt im Record-Kopf. Bitte selbst ergänzen.");
+            } else if (!gleicherTyp(typ, f.typ())) {
+                plan.vorschlaege.add(k.getName() + ": Komponente '" + f.name() + "' hat im Code den Typ '"
+                        + typ + "', im Diagramm '" + f.typ() + "'. Bitte selbst ändern.");
+            }
+        }
+        code.keySet().forEach(n -> plan.vorschlaege.add(k.getName() + ": Komponente '" + n
+                + "' steht nur im Code. Nicht automatisch entfernt."));
+    }
+
     private static NodeList<ClassOrInterfaceType> schnittstellenImCode(TypeDeclaration<?> typ) {
         if (typ instanceof ClassOrInterfaceDeclaration c) {
             return c.isInterface() ? c.getExtendedTypes() : c.getImplementedTypes();
         }
         if (typ instanceof EnumDeclaration e) {
             return e.getImplementedTypes();
+        }
+        if (typ instanceof com.github.javaparser.ast.body.RecordDeclaration r) {
+            return r.getImplementedTypes();
         }
         return new NodeList<>();
     }
@@ -583,6 +612,9 @@ public final class CodeAbgleich {
         if (typ instanceof EnumDeclaration) {
             return Art.AUFZAEHLUNG;
         }
+        if (typ instanceof com.github.javaparser.ast.body.RecordDeclaration) {
+            return Art.RECORD; // NEU (Punkt 5)
+        }
         return null;
     }
 
@@ -590,6 +622,7 @@ public final class CodeAbgleich {
         return switch (art) {
             case SCHNITTSTELLE -> "Schnittstelle";
             case AUFZAEHLUNG -> "Aufzählung";
+            case RECORD -> "Record";
             default -> "Klasse";
         };
     }

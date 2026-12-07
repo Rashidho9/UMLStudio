@@ -36,6 +36,7 @@ public final class Catalog {
                         new NodeKind("class", "Klasse", 160, 100, false),
                         new NodeKind("interface", "Schnittstelle", 160, 80, false),
                         new NodeKind("enum", "Aufzählung", 140, 80, false),
+                        new NodeKind("record", "Record", 160, 80, false), // NEU (Punkt 5)
                         new NodeKind("package", "Paket", 300, 200, true),
                         new NodeKind("note", "Notiz", 140, 60, false)),
                 List.of(

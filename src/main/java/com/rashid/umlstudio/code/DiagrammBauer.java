@@ -235,6 +235,7 @@ public final class DiagrammBauer {
         return switch (art) {
             case SCHNITTSTELLE -> "interface";
             case AUFZAEHLUNG -> "enum";
+            case RECORD -> "record";
             default -> "class";
         };
     }
