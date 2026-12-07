@@ -6,10 +6,18 @@
 
     <groupId>com.rashid</groupId>
     <artifactId>umlstudio</artifactId>
-    <version>0.0.1-SNAPSHOT</version>
+    <version>1.0.0</version>
     <packaging>jar</packaging>
     <name>UMLStudio</name>
     <description>Offline-Programm zum Zeichnen von UML-Diagrammen (Java, JavaFX)</description>
+    <url>https://github.com/Rashidho9/UMLStudio</url>
+
+    <licenses>
+        <license>
+            <name>MIT License</name>
+            <url>https://opensource.org/licenses/MIT</url>
+        </license>
+    </licenses>
 
     <properties>
         <maven.compiler.release>21</maven.compiler.release>

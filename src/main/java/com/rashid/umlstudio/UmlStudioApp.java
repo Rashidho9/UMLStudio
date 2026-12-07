@@ -89,6 +89,8 @@ import javafx.util.Duration;
 public class UmlStudioApp extends Application {
 
     public static final String TITEL = "UMLStudio";
+    /** NEU (Punkt 13): Programmversion, muss zur pom.xml passen (Test prüft das). */
+    public static final String VERSION = "1.0.0";
 
     /** Abstand der automatischen Sicherung in Sekunden. */
     private static final int AUTOSAVE_SEKUNDEN = 30;
@@ -540,9 +542,10 @@ public class UmlStudioApp extends Application {
         codeHilfe.setOnAction(e -> CodeDialoge.bericht(stage, "Code – Kurzanleitung",
                 "So arbeiten UML und Java-Code zusammen", CodeDialoge.ANLEITUNG));
         MenuItem ueber = new MenuItem("Über UMLStudio");
-        ueber.setOnAction(e -> CodeDialoge.bericht(stage, "Über UMLStudio", TITEL,
+        ueber.setOnAction(e -> CodeDialoge.bericht(stage, "Über UMLStudio", TITEL + " " + VERSION,
                 "UMLStudio – UML-Klassendiagramme mit Java-Code-Abgleich.\n"
-                        + "Von Rashid Hosseini, teilweise mit KI-Unterstützung entwickelt."));
+                        + "Von Rashid Hosseini, teilweise mit KI-Unterstützung entwickelt.\n"
+                        + "Lizenz: MIT (siehe Datei LICENSE)."));
         Menu hilfe = new Menu("Hilfe");
         hilfe.getItems().addAll(handbuch, kuerzel, codeHilfe, new SeparatorMenuItem(), ueber);
 
