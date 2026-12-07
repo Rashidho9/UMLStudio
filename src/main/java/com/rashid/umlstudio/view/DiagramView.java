@@ -272,6 +272,16 @@ public class DiagramView extends Pane {
         this.kontextAktion = aktion;
     }
 
+    /** NEU (Punkt 9): scrollt so, dass das Element in der Mitte des Fensters steht. */
+    public void zeigen(Node n) {
+        if (n == null || ausschnitt == null) {
+            return;
+        }
+        double mx = (n.getX() + n.getW() / 2) * zoom;
+        double my = (n.getY() + n.getH() / 2) * zoom;
+        ausschnitt.scrollSetzen(mx - ausschnitt.fensterBreite() / 2, my - ausschnitt.fensterHoehe() / 2);
+    }
+
     /** Bestimmt die Art neu erstellter Verbindungen. */
     public void setVerbindungsart(String art) {
         this.verbindungsart = art;

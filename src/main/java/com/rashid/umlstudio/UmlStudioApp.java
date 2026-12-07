@@ -29,6 +29,7 @@ import com.rashid.umlstudio.view.DiagramView;
 import com.rashid.umlstudio.view.EigenschaftenPanel;
 import com.rashid.umlstudio.view.Hilfe;
 import com.rashid.umlstudio.view.KontextMenuePlan;
+import com.rashid.umlstudio.view.KlassenSuche;
 import com.rashid.umlstudio.view.Palette;
 import com.rashid.umlstudio.view.PruefDialog;
 import com.rashid.umlstudio.view.VerbindungPanel;
@@ -108,6 +109,11 @@ public class UmlStudioApp extends Application {
     private ProjektSitzung sitzung;
     /** NEU (Punkt 8): Ablage für Kopieren/Einfügen, gilt für alle Diagramme. */
     private final Zwischenablage ablage = new Zwischenablage();
+    /** NEU (Punkt 9): Suchfeld, Statuszeile und Stand der Suche. */
+    private javafx.scene.control.TextField suchfeld;
+    private Label status;
+    private String letzteSuche;
+    private int suchIndex = -1;
     private DiagramView ansicht;
     private long autosaveVersion;
     private Timeline autosaveTimer;
@@ -216,6 +222,17 @@ public class UmlStudioApp extends Application {
         ToggleButton verbinden = new ToggleButton("Verbinden");
         verbinden.setOnAction(e -> ansicht.setVerbindenModus(verbinden.isSelected()));
 
+        // NEU (Punkt 9): Suchfeld (Strg+F), Enter springt zum nächsten Treffer
+        suchfeld = new javafx.scene.control.TextField();
+        suchfeld.setPromptText("Klasse suchen (Strg+F)");
+        suchfeld.setPrefColumnCount(14);
+        suchfeld.setOnAction(e -> suchen(suchfeld.getText()));
+        suchfeld.setOnKeyPressed(e -> {
+            if (e.getCode() == KeyCode.ESCAPE) {
+                ansicht.requestFocus();
+            }
+        });
+
         Button anordnenKnopf = new Button("Neu anordnen"); // NEU (Punkt 6)
         anordnenKnopf.setTooltip(new Tooltip("Elemente automatisch anordnen (Strg+L), rückgängig mit Strg+Z"));
         anordnenKnopf.setOnAction(e -> neuAnordnen());
@@ -225,7 +242,7 @@ public class UmlStudioApp extends Application {
 
         HBox leiste = new HBox(10,
                 new Label("Diagramm:"), diagrammAuswahl(), // NEU (Punkt 7)
-                rueckgaengig, wiederholen, pruefen, anordnenKnopf,
+                rueckgaengig, wiederholen, pruefen, anordnenKnopf, suchfeld,
                 new Label("Verbindungsart:"), art, verbinden,
                 new Label("Strg+Z / Strg+Y / Entf"));
         leiste.setPadding(new Insets(8));
@@ -320,7 +337,7 @@ public class UmlStudioApp extends Application {
 
         wurzel.setCenter(arbeitsbereich);
         // NEU (Punkt 3): Statuszeile mit Willkommens-Hinweis
-        Label status = new Label(Hilfe.WILLKOMMEN);
+        status = new Label(Hilfe.WILLKOMMEN);
         status.setPadding(new Insets(3, 8, 3, 8));
         wurzel.setBottom(status);
 
@@ -543,6 +560,30 @@ public class UmlStudioApp extends Application {
         if (sitzung.wechseln(Math.floorMod(sitzung.getAktuell() + richtung, anzahl))) {
             arbeitsbereichAufbauen();
         }
+    }
+
+    // ------------------------------------------------------------ NEU (Punkt 9): Suche
+
+    /** Wählt den nächsten Treffer aus und scrollt dorthin. */
+    private void suchen(String text) {
+        if (text == null || text.isBlank()) {
+            return;
+        }
+        List<KlassenSuche.Treffer> treffer = KlassenSuche.suchen(controller.getDiagram(), text);
+        if (!text.equals(letzteSuche)) {
+            letzteSuche = text;
+            suchIndex = -1;
+        }
+        if (treffer.isEmpty()) {
+            status.setText("Suche: „" + text + "“ nicht gefunden.");
+            return;
+        }
+        suchIndex = KlassenSuche.naechster(suchIndex, treffer.size());
+        KlassenSuche.Treffer t = treffer.get(suchIndex);
+        controller.auswaehlen(t.element());
+        ansicht.zeigen(t.element());
+        status.setText("Suche: " + (suchIndex + 1) + " von " + treffer.size() + " – " + t.element().getName()
+                + " (" + t.grund() + "). Enter oder F3 = nächster Treffer.");
     }
 
     // ------------------------------------------------------------ NEU (Punkt 8): Ablage
@@ -1083,7 +1124,18 @@ public class UmlStudioApp extends Application {
             }
             return;
         }
+        if (e.getCode() == KeyCode.F3 && suchfeld != null) {
+            suchen(suchfeld.getText()); // NEU (Punkt 9)
+            e.consume();
+            return;
+        }
         if (!e.isControlDown() || e.isAltDown() || e.isMetaDown()) {
+            return;
+        }
+        if (e.getCode() == KeyCode.F && !e.isShiftDown() && suchfeld != null) {
+            suchfeld.requestFocus(); // NEU (Punkt 9)
+            suchfeld.selectAll();
+            e.consume();
             return;
         }
         // NEU (Punkt 8): Ablage-Tasten nur, wenn kein Textfeld den Fokus hat

@@ -21,6 +21,7 @@ public final class Hilfe {
             new Kuerzel("Entf oder Rücktaste", "Auswahl löschen"),
             new Kuerzel("Strg + Klick / Rahmen ziehen", "Mehrere Elemente auswählen"),
             new Kuerzel("Strg+A", "Alles auswählen"),
+            new Kuerzel("Strg+F, dann Enter / F3", "Klasse suchen / nächster Treffer"),
             new Kuerzel("Strg+C / Strg+X / Strg+V", "Kopieren / Ausschneiden / Einfügen"),
             new Kuerzel("Strg+D", "Duplizieren"),
             new Kuerzel("Blaues Quadrat unten rechts ziehen", "Größe ändern"),
