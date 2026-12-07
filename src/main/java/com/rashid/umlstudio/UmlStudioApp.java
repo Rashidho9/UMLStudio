@@ -8,6 +8,7 @@ import java.util.Optional;
 
 import com.rashid.umlstudio.controller.DateiZustand;
 import com.rashid.umlstudio.controller.DocumentController;
+import com.rashid.umlstudio.controller.ProjektSitzung;
 import com.rashid.umlstudio.export.ExportBereich;
 import com.rashid.umlstudio.export.PngExporter;
 import com.rashid.umlstudio.export.SvgExporter;
@@ -102,6 +103,8 @@ public class UmlStudioApp extends Application {
     private Stage stage;
     private Project projekt;
     private DocumentController controller;
+    /** NEU (Punkt 7): alle Diagramme des Projekts mit ihren Controllern. */
+    private ProjektSitzung sitzung;
     private DiagramView ansicht;
     private long autosaveVersion;
     private Timeline autosaveTimer;
@@ -173,13 +176,26 @@ public class UmlStudioApp extends Application {
             p.addDiagram(Catalog.neuesDiagramm(Catalog.KLASSENDIAGRAMM, "Klassendiagramm"));
         }
         projekt = p;
-        // Neuer Controller = leere Undo-Historie, passend zum geladenen Projekt.
-        controller = new DocumentController(p.getDiagrams().get(0));
+        // NEU (Punkt 7): Sitzung mit einem Controller je Diagramm (eigene Undo-Historie)
+        sitzung = new ProjektSitzung(p);
+        arbeitsbereichAufbauen();
+        if (datei == null) {
+            zustand.neu(sitzung.gesamtVersion());
+        } else {
+            zustand.gespeichert(datei, sitzung.gesamtVersion());
+        }
+        autosaveVersion = sitzung.gesamtVersion();
+        titelAktualisieren();
+    }
+
+    /** NEU (Punkt 7): baut den Arbeitsbereich für das aktuelle Diagramm der Sitzung auf. */
+    private void arbeitsbereichAufbauen() {
+        controller = sitzung.controller();
 
         ansicht = new DiagramView(controller);
         ansicht.setMinSize(1100, 750);
         ansicht.setPrefSize(1100, 750);
-        ansichtGroesseAnpassen(p.getDiagrams().get(0)); // NEU: große Importe bleiben erreichbar
+        ansichtGroesseAnpassen(controller.getDiagram()); // NEU: große Importe bleiben erreichbar
         EigenschaftenPanel eigenschaften = new EigenschaftenPanel(controller);
         VerbindungPanel verbindung = new VerbindungPanel(controller); // NEU
         Palette palette = new Palette(controller);
@@ -205,6 +221,7 @@ public class UmlStudioApp extends Application {
         pruefen.setOnAction(e -> PruefDialog.anzeigen(stage, controller.getDiagram()));
 
         HBox leiste = new HBox(10,
+                new Label("Diagramm:"), diagrammAuswahl(), // NEU (Punkt 7)
                 rueckgaengig, wiederholen, pruefen, anordnenKnopf,
                 new Label("Verbindungsart:"), art, verbinden,
                 new Label("Strg+Z / Strg+Y / Entf"));
@@ -304,14 +321,68 @@ public class UmlStudioApp extends Application {
         status.setPadding(new Insets(3, 8, 3, 8));
         wurzel.setBottom(status);
 
-        if (datei == null) {
-            zustand.neu(controller.getVersion());
-        } else {
-            zustand.gespeichert(datei, controller.getVersion());
-        }
-        autosaveVersion = controller.getVersion();
+        rueckgaengig.setDisable(!controller.kannRueckgaengig());
+        wiederholen.setDisable(!controller.kannWiederholen());
         titelAktualisieren();
         ansicht.zeichnen();
+    }
+
+    /** NEU (Punkt 7): Auswahl des Diagramms in der Werkzeugleiste. */
+    private ComboBox<String> diagrammAuswahl() {
+        ComboBox<String> wahl = new ComboBox<>();
+        wahl.getItems().addAll(sitzung.namen());
+        wahl.getSelectionModel().select(sitzung.getAktuell());
+        wahl.setTooltip(new Tooltip("Diagramm wechseln (Menü Diagramm: neu, umbenennen, löschen)"));
+        wahl.setOnAction(e -> {
+            int i = wahl.getSelectionModel().getSelectedIndex();
+            if (sitzung.wechseln(i)) {
+                Platform.runLater(this::arbeitsbereichAufbauen);
+            }
+        });
+        return wahl;
+    }
+
+    /** NEU (Punkt 7): neues Diagramm im Projekt. */
+    private void diagrammNeu() {
+        javafx.scene.control.TextInputDialog dialog = new javafx.scene.control.TextInputDialog(sitzung.freierName());
+        dialog.initOwner(stage);
+        dialog.setTitle("Neues Diagramm");
+        dialog.setHeaderText("Name des neuen Klassendiagramms:");
+        dialog.showAndWait().ifPresent(name -> {
+            sitzung.neuesDiagramm(name);
+            arbeitsbereichAufbauen();
+        });
+    }
+
+    /** NEU (Punkt 7): aktuelles Diagramm umbenennen. */
+    private void diagrammUmbenennen() {
+        javafx.scene.control.TextInputDialog dialog = new javafx.scene.control.TextInputDialog(
+                controller.getDiagram().getName());
+        dialog.initOwner(stage);
+        dialog.setTitle("Diagramm umbenennen");
+        dialog.setHeaderText("Neuer Name:");
+        dialog.showAndWait().ifPresent(name -> {
+            String f = sitzung.umbenennen(name);
+            if (f != null) {
+                fehler("Umbenennen nicht möglich", f);
+            }
+            arbeitsbereichAufbauen();
+        });
+    }
+
+    /** NEU (Punkt 7): aktuelles Diagramm löschen (mit Nachfrage, nicht rückgängig). */
+    private void diagrammLoeschen() {
+        if (!CodeDialoge.nachfragen(stage, "Diagramm löschen",
+                "Diagramm „" + controller.getDiagram().getName() + "“ löschen?",
+                "Das kann NICHT rückgängig gemacht werden. Die Datei ändert sich erst beim Speichern.")) {
+            return;
+        }
+        String f = sitzung.loeschen();
+        if (f != null) {
+            fehler("Löschen nicht möglich", f);
+            return;
+        }
+        arbeitsbereichAufbauen();
     }
 
     /** Datei- und Export-Menü mit Tastenkürzeln. */
@@ -413,7 +484,33 @@ public class UmlStudioApp extends Application {
         Menu hilfe = new Menu("Hilfe");
         hilfe.getItems().addAll(handbuch, kuerzel, codeHilfe, new SeparatorMenuItem(), ueber);
 
-        return new MenuBar(datei, bearbeiten, ansichtMenue, export, code, hilfe);
+        // NEU (Punkt 7): Menü „Diagramm“ für mehrere Diagramme im Projekt
+        MenuItem diagrammNeuEintrag = new MenuItem("Neues Diagramm …");
+        diagrammNeuEintrag.setAccelerator(new KeyCodeCombination(KeyCode.T, KeyCombination.SHORTCUT_DOWN));
+        diagrammNeuEintrag.setOnAction(e -> diagrammNeu());
+        MenuItem diagrammUmbenennenEintrag = new MenuItem("Umbenennen …");
+        diagrammUmbenennenEintrag.setOnAction(e -> diagrammUmbenennen());
+        MenuItem diagrammLoeschenEintrag = new MenuItem("Löschen …");
+        diagrammLoeschenEintrag.setOnAction(e -> diagrammLoeschen());
+        MenuItem naechstes = new MenuItem("Nächstes Diagramm");
+        naechstes.setAccelerator(new KeyCodeCombination(KeyCode.PAGE_DOWN, KeyCombination.SHORTCUT_DOWN));
+        naechstes.setOnAction(e -> diagrammWechseln(1));
+        MenuItem voriges = new MenuItem("Voriges Diagramm");
+        voriges.setAccelerator(new KeyCodeCombination(KeyCode.PAGE_UP, KeyCombination.SHORTCUT_DOWN));
+        voriges.setOnAction(e -> diagrammWechseln(-1));
+        Menu diagrammMenue = new Menu("Diagramm");
+        diagrammMenue.getItems().addAll(diagrammNeuEintrag, diagrammUmbenennenEintrag, diagrammLoeschenEintrag,
+                new SeparatorMenuItem(), naechstes, voriges);
+
+        return new MenuBar(datei, bearbeiten, ansichtMenue, diagrammMenue, export, code, hilfe);
+    }
+
+    /** NEU (Punkt 7): blättert durch die Diagramme. */
+    private void diagrammWechseln(int richtung) {
+        int anzahl = sitzung.namen().size();
+        if (sitzung.wechseln(Math.floorMod(sitzung.getAktuell() + richtung, anzahl))) {
+            arbeitsbereichAufbauen();
+        }
     }
 
     /** NEU (Punkt 6): ordnet das Diagramm an (rückgängig mit Strg+Z) und passt es ein. */
@@ -727,8 +824,8 @@ public class UmlStudioApp extends Application {
     private boolean schreiben(Path ziel) {
         try {
             Path gespeichert = ProjectStore.speichern(projekt, ziel);
-            zustand.gespeichert(gespeichert, controller.getVersion());
-            autosaveVersion = controller.getVersion();
+            zustand.gespeichert(gespeichert, sitzung.gesamtVersion());
+            autosaveVersion = sitzung.gesamtVersion();
             autosave.loeschen(); // Datei ist jetzt sicher gespeichert
             titelAktualisieren();
             return true;
@@ -751,7 +848,7 @@ public class UmlStudioApp extends Application {
      * @return true, wenn weitergemacht werden darf
      */
     private boolean aenderungenKlaeren() {
-        if (!zustand.istGeaendert(controller.getVersion())) {
+        if (!zustand.istGeaendert(sitzung.gesamtVersion())) {
             return true;
         }
         ButtonType ja = new ButtonType("Speichern");
@@ -839,7 +936,7 @@ public class UmlStudioApp extends Application {
 
     /** Sichert nur, wenn es seit der letzten Sicherung Änderungen gab. */
     private void autoSichern() {
-        long v = controller.getVersion();
+        long v = sitzung.gesamtVersion();
         if (v == autosaveVersion || !zustand.istGeaendert(v)) {
             return;
         }
@@ -875,7 +972,7 @@ public class UmlStudioApp extends Application {
 
     private void titelAktualisieren() {
         if (stage != null && controller != null) {
-            stage.setTitle(zustand.titel(TITEL, controller.getVersion()));
+            stage.setTitle(zustand.titel(TITEL, sitzung.gesamtVersion()));
         }
     }
 
