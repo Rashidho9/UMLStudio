@@ -57,6 +57,20 @@
                 <version>3.5.2</version>
             </plugin>
 
+            <!-- Punkt 11: ausführbares JAR mit Startklasse im Manifest -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <version>3.4.2</version>
+                <configuration>
+                    <archive>
+                        <manifest>
+                            <mainClass>com.rashid.umlstudio.Launcher</mainClass>
+                        </manifest>
+                    </archive>
+                </configuration>
+            </plugin>
+
             <!-- Start über "mvn javafx:run" -->
             <plugin>
                 <groupId>org.openjfx</groupId>
@@ -68,4 +82,36 @@
             </plugin>
         </plugins>
     </build>
+
+    <profiles>
+        <!--
+            Punkt 11: "mvnw -Ppaket package" legt alle Bibliotheken nach target/libs.
+            Danach baut packaging/jpackage-windows.ps1 daraus ein Programm (jpackage).
+        -->
+        <profile>
+            <id>paket</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-dependency-plugin</artifactId>
+                        <version>3.8.1</version>
+                        <executions>
+                            <execution>
+                                <id>bibliotheken-kopieren</id>
+                                <phase>package</phase>
+                                <goals>
+                                    <goal>copy-dependencies</goal>
+                                </goals>
+                                <configuration>
+                                    <includeScope>runtime</includeScope>
+                                    <outputDirectory>${project.build.directory}/libs</outputDirectory>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 </project>
