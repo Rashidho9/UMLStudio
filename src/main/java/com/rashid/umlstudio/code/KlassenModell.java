@@ -113,6 +113,22 @@ public final class KlassenModell {
     }
     public void setAlterVollerName(String alterVollerName) { this.alterVollerName = alterVollerName; }
 
+    // NEU (Punkt 15): Generics, innere Klassen, Annotationen
+    private String typParameter;
+    private String aeussere;
+    private final List<String> annotationen = new ArrayList<>();
+
+    /** Typparameter ohne spitze Klammern, z. B. "T" oder "K, V extends Comparable<V>", sonst null. */
+    public String getTypParameter() { return typParameter; }
+    public void setTypParameter(String tp) { this.typParameter = tp == null || tp.isBlank() ? null : tp.trim(); }
+    /** Name der äußeren Klasse bei inneren (verschachtelten) Klassen, sonst null. */
+    public String getAeussere() { return aeussere; }
+    public void setAeussere(String aeussere) { this.aeussere = aeussere; }
+    /** Annotationen am Typ, z. B. "@Deprecated" oder "@SuppressWarnings(\"unused\")". */
+    public List<String> getAnnotationen() { return annotationen; }
+    /** Name mit Typparametern, z. B. "Box<T>" (so steht er im Diagramm). */
+    public String anzeigeName() { return typParameter == null ? name : name + "<" + typParameter + ">"; }
+
     @Override
     public String toString() {
         return art + " " + vollerName();

@@ -41,8 +41,9 @@ public final class UmlPruefung {
             }
             String klasse = n.getName() == null ? "?" : n.getName().trim();
             for (String zeile : KlassenInhalt.attribute(n)) {
-                if (art == KlassenModell.Art.AUFZAEHLUNG && !zeile.contains(":")) {
-                    continue; // Aufzählungswert, z. B. OFFEN
+                if (art == KlassenModell.Art.AUFZAEHLUNG
+                        && DiagrammLeser.istEnumWert(zeile.trim().replaceFirst("^[+\\-#~]\\s*", ""))) {
+                    continue; // Aufzählungswert, z. B. OFFEN oder ROT("#f00") (Punkt 15)
                 }
                 String f = attributFehler(zeile);
                 if (f != null) {

@@ -285,13 +285,13 @@ public final class CodeAbgleich {
             Set<String> code = new LinkedHashSet<>();
             e.getEntries().forEach(w -> code.add(w.getNameAsString()));
             for (String w : k.getEnumWerte()) {
-                if (!code.contains(w)) {
+                if (!code.contains(DiagrammLeser.enumName(w))) { // GEÄNDERT (Punkt 15)
                     plan.hinzufuegen.add(new Schritt(datei, name + ": Wert " + w,
                             ein.enumWert(e, w), Set.of(), null));
                 }
             }
             for (String w : code) {
-                if (!k.getEnumWerte().contains(w)) {
+                if (k.getEnumWerte().stream().noneMatch(x -> DiagrammLeser.enumName(x).equals(w))) {
                     plan.vorschlaege.add(name + ": Wert '" + w + "' steht nur im Code. Nicht automatisch gelöscht.");
                 }
             }

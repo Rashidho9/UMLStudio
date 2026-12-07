@@ -135,7 +135,7 @@ public final class CodeLeser {
         // 1. Alle bekannten Klassennamen sammeln
         Set<String> bekannt = new HashSet<>();
         for (Datei d : dateien) {
-            for (TypeDeclaration<?> t : d.einheit().getTypes()) {
+            for (TypeDeclaration<?> t : alleTypen(d.einheit())) { // GEÄNDERT (Punkt 15): auch innere
                 if (t instanceof ClassOrInterfaceDeclaration || t instanceof EnumDeclaration
                         || t instanceof RecordDeclaration) {
                     bekannt.add(t.getNameAsString());
@@ -146,9 +146,10 @@ public final class CodeLeser {
         List<KlassenModell> klassen = new ArrayList<>();
         for (Datei d : dateien) {
             String paket = d.einheit().getPackageDeclaration().map(pd -> pd.getNameAsString()).orElse("");
-            for (TypeDeclaration<?> t : d.einheit().getTypes()) {
+            for (TypeDeclaration<?> t : alleTypen(d.einheit())) {
                 KlassenModell k = klasse(t, paket, bekannt, hinweise);
                 if (k != null) {
+                    k.setAeussere(aeussererName(t)); // NEU (Punkt 15)
                     klassen.add(k);
                 }
             }
@@ -156,13 +157,53 @@ public final class CodeLeser {
         return klassen;
     }
 
-    /** Liest einen Typ; Records und Annotationen werden übersprungen. */
+    /** NEU (Punkt 15): alle Typen einer Datei, auch innere (verschachtelte) Klassen. */
+    static List<TypeDeclaration<?>> alleTypen(CompilationUnit cu) {
+        List<TypeDeclaration<?>> liste = new ArrayList<>();
+        for (TypeDeclaration<?> t : cu.getTypes()) {
+            sammeln(t, liste);
+        }
+        return liste;
+    }
+
+    private static void sammeln(TypeDeclaration<?> t, List<TypeDeclaration<?>> liste) {
+        liste.add(t);
+        for (BodyDeclaration<?> b : t.getMembers()) {
+            if (b instanceof TypeDeclaration<?> innen) {
+                sammeln(innen, liste);
+            }
+        }
+    }
+
+    /** NEU (Punkt 15): "Aussen" oder "A.B" bei inneren Klassen, sonst null. */
+    static String aeussererName(TypeDeclaration<?> t) {
+        List<String> teile = new ArrayList<>();
+        var p = t.getParentNode().orElse(null);
+        while (p instanceof TypeDeclaration<?> td) {
+            teile.add(0, td.getNameAsString());
+            p = td.getParentNode().orElse(null);
+        }
+        return teile.isEmpty() ? null : String.join(".", teile);
+    }
+
+    /** NEU (Punkt 15): "<T, K extends Comparable<K>>" -> "T, K extends Comparable<K>" oder null. */
+    private static String typParameter(NodeList<com.github.javaparser.ast.type.TypeParameter> tps) {
+        if (tps == null || tps.isEmpty()) {
+            return null;
+        }
+        List<String> teile = new ArrayList<>();
+        tps.forEach(tp -> teile.add(tp.toString()));
+        return String.join(", ", teile);
+    }
+
+    /** Liest einen Typ; Annotations-Typen (@interface) werden übersprungen. */
     static KlassenModell klasse(TypeDeclaration<?> t, String paket, Set<String> bekannt, List<String> hinweise) {
         KlassenModell k;
         if (t instanceof ClassOrInterfaceDeclaration c) {
             k = new KlassenModell(null, paket, c.getNameAsString(),
                     c.isInterface() ? KlassenModell.Art.SCHNITTSTELLE : KlassenModell.Art.KLASSE);
             k.setAbstrakt(!c.isInterface() && c.isAbstract());
+            k.setTypParameter(typParameter(c.getTypeParameters())); // NEU (Punkt 15)
             if (c.isInterface()) {
                 for (ClassOrInterfaceType s : c.getExtendedTypes()) {
                     k.getSchnittstellen().add(s.toString());
@@ -178,7 +219,14 @@ public final class CodeLeser {
         } else if (t instanceof EnumDeclaration e) {
             k = new KlassenModell(null, paket, e.getNameAsString(), KlassenModell.Art.AUFZAEHLUNG);
             for (EnumConstantDeclaration w : e.getEntries()) {
-                k.getEnumWerte().add(w.getNameAsString());
+                // GEÄNDERT (Punkt 15): Werte mit Argumenten behalten, z. B. ROT("#f00")
+                String wert = w.getNameAsString();
+                if (!w.getArguments().isEmpty()) {
+                    List<String> args = new ArrayList<>();
+                    w.getArguments().forEach(a -> args.add(a.toString()));
+                    wert += "(" + String.join(", ", args) + ")";
+                }
+                k.getEnumWerte().add(wert);
             }
             for (ClassOrInterfaceType s : e.getImplementedTypes()) {
                 k.getSchnittstellen().add(s.toString());
@@ -186,6 +234,7 @@ public final class CodeLeser {
         } else if (t instanceof RecordDeclaration r) {
             // NEU (Punkt 5): Records – Komponenten werden Attribute bzw. Linien
             k = new KlassenModell(null, paket, r.getNameAsString(), KlassenModell.Art.RECORD);
+            k.setTypParameter(typParameter(r.getTypeParameters())); // NEU (Punkt 15)
             for (ClassOrInterfaceType s : r.getImplementedTypes()) {
                 k.getSchnittstellen().add(s.toString());
             }
@@ -205,6 +254,7 @@ public final class CodeLeser {
             return null;
         }
         k.setAlterVollerName(k.vollerName());
+        t.getAnnotations().forEach(a -> k.getAnnotationen().add(a.toString())); // NEU (Punkt 15)
         boolean schnittstelle = k.getArt() == KlassenModell.Art.SCHNITTSTELLE;
 
         // Felder
@@ -244,10 +294,6 @@ public final class CodeLeser {
                     m.getType().asString(), m.isStatic(), abstrakt));
         }
         abhaengigkeitenLesen(t, k, bekannt);
-        int innere = (int) t.getMembers().stream().filter(BodyDeclaration::isTypeDeclaration).count();
-        if (innere > 0) {
-            hinweise.add(k.getName() + ": " + innere + " innere Klasse(n) werden nicht angezeigt.");
-        }
         return k;
     }
 

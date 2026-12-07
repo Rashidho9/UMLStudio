@@ -196,6 +196,9 @@ public final class JavaGenerator {
         sb.append("/**\n * ").append(artText(k)).append(' ').append(k.getName()).append(".\n")
           .append(" * Erzeugt von UMLStudio aus dem Klassendiagramm.\n")
           .append(" * Methoden mit \"TODO\" bitte selbst ausfüllen.\n */\n");
+        for (String anno : k.getAnnotationen()) { // NEU (Punkt 15)
+            sb.append(anno).append('\n');
+        }
         sb.append(kopf(k)).append(" {\n");
 
         boolean etwas = false;
@@ -244,7 +247,7 @@ public final class JavaGenerator {
         StringBuilder sb = new StringBuilder("public ");
         switch (k.getArt()) {
             case SCHNITTSTELLE -> {
-                sb.append("interface ").append(k.getName());
+                sb.append("interface ").append(k.anzeigeName());
                 if (!k.getSchnittstellen().isEmpty()) {
                     sb.append(" extends ").append(String.join(", ", k.getSchnittstellen()));
                 }
@@ -260,7 +263,7 @@ public final class JavaGenerator {
                 for (Feld f : k.komponenten()) {
                     teile.add(f.typ() + " " + f.name());
                 }
-                sb.append("record ").append(k.getName()).append('(').append(String.join(", ", teile)).append(')');
+                sb.append("record ").append(k.anzeigeName()).append('(').append(String.join(", ", teile)).append(')');
                 if (!k.getSchnittstellen().isEmpty()) {
                     sb.append(" implements ").append(String.join(", ", k.getSchnittstellen()));
                 }
@@ -269,7 +272,7 @@ public final class JavaGenerator {
                 if (k.isAbstrakt()) {
                     sb.append("abstract ");
                 }
-                sb.append("class ").append(k.getName());
+                sb.append("class ").append(k.anzeigeName()); // GEÄNDERT (Punkt 15): Generics
                 if (k.getOberklasse() != null) {
                     sb.append(" extends ").append(k.getOberklasse());
                 }
@@ -554,6 +557,7 @@ public final class JavaGenerator {
         }
         texte.add(k.getOberklasse());
         texte.addAll(k.getSchnittstellen());
+        texte.add(k.getTypParameter()); // NEU (Punkt 15): z. B. T extends Comparable<T>
         Map<String, String> bekannte = new LinkedHashMap<>(alle.paketeNachName());
         bekannte.remove(k.getName());
         return Typen.importe(texte, k.getPaket(), bekannte);

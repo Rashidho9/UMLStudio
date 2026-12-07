@@ -47,6 +47,16 @@ public final class DiagrammBauer {
                 continue; // gleicher Name in zwei Paketen: nur die erste Klasse zeigen
             }
             Node n = Catalog.neuesElement(Catalog.KLASSENDIAGRAMM, kind(k.getArt()), k.getName(), 0, 0);
+            // NEU (Punkt 15): Generics im Namen (Box<T>), innere Klassen als "Aussen.Innen"
+            if (k.getAeussere() != null) {
+                n.setName(k.getAeussere() + "." + k.anzeigeName());
+                n.getProps().put(DiagrammLeser.JAVA_INNERE, k.getAeussere());
+            } else {
+                n.setName(k.anzeigeName());
+            }
+            if (!k.getAnnotationen().isEmpty()) {
+                n.getProps().put(DiagrammLeser.JAVA_ANNOTATIONEN, new ArrayList<>(k.getAnnotationen()));
+            }
             inhaltSetzen(n, k);
             nachName.put(k.getName(), n);
             modellNachName.put(k.getName(), k);

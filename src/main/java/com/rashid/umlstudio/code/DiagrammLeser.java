@@ -29,6 +29,16 @@ public final class DiagrammLeser {
     public static final String JAVA_KLASSE = "javaKlasse";
     /** Oberklasse, die nicht im Diagramm liegt, z. B. "JFrame". */
     public static final String JAVA_EXTENDS = "javaExtends";
+    /** NEU (Punkt 15): Merkmal "innere Klasse von ..." (wird nicht als eigene Datei erzeugt). */
+    public static final String JAVA_INNERE = "javaInnere";
+    /** NEU (Punkt 15): Annotationen am Typ, z. B. ["@Deprecated"]. */
+    public static final String JAVA_ANNOTATIONEN = "javaAnnotationen";
+    /** NEU (Punkt 15): Name mit Typparametern, z. B. "Box<T>" oder "Paar<K, V>". */
+    private static final java.util.regex.Pattern GENERISCH =
+            java.util.regex.Pattern.compile("^([A-Za-z_$][A-Za-z0-9_$]*)\\s*<(.+)>$");
+    /** NEU (Punkt 15): Aufzählungswert, optional mit Argumenten, z. B. ROT("#f00"). */
+    private static final java.util.regex.Pattern ENUM_WERT =
+            java.util.regex.Pattern.compile("^([A-Za-z_$][A-Za-z0-9_$]*)\\s*(\\(.*\\))?$");
     /** Schnittstellen, die nicht im Diagramm liegen, z. B. ["Serializable"]. */
     public static final String JAVA_IMPLEMENTS = "javaImplements";
 
@@ -76,6 +86,18 @@ public final class DiagrammLeser {
                 continue; // Pakete und Notizen werden nicht zu Klassen
             }
             String name = n.getName().trim();
+            if (n.getProps().get(JAVA_INNERE) != null) {
+                // NEU (Punkt 15): innere Klasse – steht im Code der äußeren Klasse
+                hinweise.add("'" + name + "' ist eine innere Klasse und wird nicht als eigene Datei "
+                        + "erzeugt oder abgeglichen.");
+                continue;
+            }
+            String typParameter = null;
+            java.util.regex.Matcher gm = GENERISCH.matcher(name);
+            if (gm.matches()) { // NEU (Punkt 15): Box<T>
+                name = gm.group(1);
+                typParameter = gm.group(2).trim();
+            }
             if (!Typen.istName(name)) {
                 fehler.add("'" + name + "' ist kein gültiger Java-Klassenname (keine Leerzeichen, "
                         + "nicht mit Ziffer beginnen). Wurde übersprungen.");
@@ -92,6 +114,15 @@ public final class DiagrammLeser {
                 continue;
             }
             k.setAbstrakt(KlassenInhalt.istAbstrakt(n));
+            if (typParameter != null && art == KlassenModell.Art.AUFZAEHLUNG) {
+                hinweise.add(name + ": Aufzählungen können keine Typparameter haben, <" + typParameter
+                        + "> wird ignoriert.");
+            } else {
+                k.setTypParameter(typParameter);
+            }
+            if (n.getProps().get(JAVA_ANNOTATIONEN) instanceof List<?> annos) {
+                annos.forEach(a -> k.getAnnotationen().add(String.valueOf(a)));
+            }
             Object alt = n.getProps().get(JAVA_KLASSE);
             k.setAlterVollerName(alt == null ? null : String.valueOf(alt));
             inhaltLesen(n, k, hinweise);
@@ -137,6 +168,21 @@ public final class DiagrammLeser {
         return new Ergebnis(List.copyOf(nachKnoten.values()), fehler, hinweise);
     }
 
+    /** NEU (Punkt 15): "OFFEN" oder "ROT(\"#f00\")" ist ein Wert, "farbe: String" nicht. */
+    static boolean istEnumWert(String zeile) {
+        java.util.regex.Matcher m = ENUM_WERT.matcher(zeile);
+        if (!m.matches() || !Typen.istName(m.group(1))) {
+            return false;
+        }
+        return m.group(2) != null || !zeile.contains(":");
+    }
+
+    /** Name eines Aufzählungswerts ohne Argumente: ROT("#f00") -> ROT. */
+    public static String enumName(String wert) {
+        int i = wert.indexOf('(');
+        return (i < 0 ? wert : wert.substring(0, i)).trim();
+    }
+
     /** Elementart -> Art im Code, null bei Paket oder Notiz. */
     static KlassenModell.Art art(String kind) {
         if (kind == null) {
@@ -175,9 +221,10 @@ public final class DiagrammLeser {
     private static void inhaltLesen(Node n, KlassenModell k, List<String> hinweise) {
         for (String zeile : KlassenInhalt.attribute(n)) {
             // Bei Aufzählungen ist eine Zeile ohne ":" ein Wert, z. B. "OFFEN".
-            if (k.getArt() == KlassenModell.Art.AUFZAEHLUNG && !zeile.contains(":")
-                    && Typen.istName(zeile.replaceFirst("^[+\\-#~]\\s*", "").trim())) {
-                k.getEnumWerte().add(zeile.replaceFirst("^[+\\-#~]\\s*", "").trim());
+            String ohneZeichen = zeile.replaceFirst("^[+\\-#~]\\s*", "").trim();
+            // GEÄNDERT (Punkt 15): auch Werte mit Argumenten, z. B. ROT("#f00")
+            if (k.getArt() == KlassenModell.Art.AUFZAEHLUNG && istEnumWert(ohneZeichen)) {
+                k.getEnumWerte().add(ohneZeichen);
                 continue;
             }
             UmlZeilen.Attribut a = UmlZeilen.attribut(zeile);
