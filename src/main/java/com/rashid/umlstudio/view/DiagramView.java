@@ -89,6 +89,12 @@ public class DiagramView extends Pane {
     private double panStartBildschirmY;
     private double panStartScrollX;
     private double panStartScrollY;
+    /** NEU (Punkt 3): Rechtsklick ohne Ziehen öffnet das Kontextmenü. */
+    private boolean rechtsKlick;
+    private double rechtsStartX;
+    private double rechtsStartY;
+    private java.util.function.BiConsumer<KontextMenuePlan.Eintrag, double[]> kontextAktion;
+    private javafx.scene.control.ContextMenu offenesMenue;
 
     /** Erstellt die Zeichenfläche für das Diagramm des Controllers. */
     public DiagramView(DocumentController controller) {
@@ -243,6 +249,14 @@ public class DiagramView extends Pane {
         return AnsichtZoom.nachDiagramm(e.getY(), zoom);
     }
 
+    /**
+     * NEU (Punkt 3): Wird aufgerufen, wenn ein Eintrag im Kontextmenü gewählt wird.
+     * Das zweite Argument ist die Klickposition in Diagramm-Koordinaten.
+     */
+    public void setKontextAktion(java.util.function.BiConsumer<KontextMenuePlan.Eintrag, double[]> aktion) {
+        this.kontextAktion = aktion;
+    }
+
     /** Bestimmt die Art neu erstellter Verbindungen. */
     public void setVerbindungsart(String art) {
         this.verbindungsart = art;
@@ -277,6 +291,13 @@ public class DiagramView extends Pane {
     private void mausGedrueckt(MouseEvent e) {
         // NEU Schritt 12: Fokus weg aus dem Eigenschaftsfeld, damit Entf hier ankommt.
         requestFocus();
+        if (offenesMenue != null) {
+            offenesMenue.hide();
+            offenesMenue = null;
+        }
+        rechtsKlick = e.getButton() == MouseButton.SECONDARY;
+        rechtsStartX = e.getScreenX();
+        rechtsStartY = e.getScreenY();
 
         // Verschieben: mittlere Maustaste oder Leertaste plus linke Taste.
         if (e.getButton() == MouseButton.MIDDLE
@@ -358,6 +379,18 @@ public class DiagramView extends Pane {
             return;
         }
 
+        // NEU (Punkt 3): Rechtsklick ohne Ziehen = Kontextmenü statt Verbindung.
+        if (rechtsKlick && e.getButton() == MouseButton.SECONDARY
+                && Math.abs(e.getScreenX() - rechtsStartX) < 5
+                && Math.abs(e.getScreenY() - rechtsStartY) < 5) {
+            rechtsKlick = false;
+            verbindungsStart = null;
+            kontextMenueZeigen(dx(e), dy(e), e.getScreenX(), e.getScreenY());
+            zeichnen();
+            return;
+        }
+        rechtsKlick = false;
+
         if (verbindungsStart != null) {
             Node ziel = Geometrie.treffer(diagram, dx(e), dy(e));
             controller.verbindungHinzufuegen(
@@ -372,6 +405,37 @@ public class DiagramView extends Pane {
         zeichnen();
     }
 
+    /** NEU (Punkt 3): Kontextmenü für Fläche, Element oder Linie. */
+    private void kontextMenueZeigen(double x, double y, double bildschirmX, double bildschirmY) {
+        Node n = Geometrie.treffer(diagram, x, y);
+        Edge k = n == null ? Geometrie.verbindungTreffer(diagram, x, y) : null;
+        if (n != null) {
+            controller.auswaehlen(n);
+        } else if (k != null) {
+            controller.verbindungAuswaehlen(k);
+        } else {
+            controller.auswaehlen(null);
+        }
+        var arten = com.rashid.umlstudio.model.catalog.Catalog.typ(diagram.getType())
+                .map(t -> t.nodeKinds()).orElse(List.of());
+        javafx.scene.control.ContextMenu menue = new javafx.scene.control.ContextMenu();
+        for (KontextMenuePlan.Eintrag eintrag : KontextMenuePlan.eintraege(arten, n, k)) {
+            if (eintrag.aktion() == KontextMenuePlan.Aktion.TRENNER) {
+                menue.getItems().add(new javafx.scene.control.SeparatorMenuItem());
+                continue;
+            }
+            javafx.scene.control.MenuItem item = new javafx.scene.control.MenuItem(eintrag.text());
+            item.setOnAction(ev -> {
+                if (kontextAktion != null) {
+                    kontextAktion.accept(eintrag, new double[] { x, y });
+                }
+            });
+            menue.getItems().add(item);
+        }
+        offenesMenue = menue;
+        menue.show(canvas, bildschirmX, bildschirmY);
+    }
+
     // -------------------------------------------------------------- Zeichnen
 
     /** Zeichnet alle Elemente, Verbindungen und die Verbindungsvorschau. */
@@ -383,6 +447,15 @@ public class DiagramView extends Pane {
         g.save();
         g.scale(zoom, zoom);
         inhaltZeichnen(g);
+        if (diagram.getNodes().isEmpty()) {
+            // NEU (Punkt 3): Hinweis auf leerer Fläche (nur Bildschirm, nicht im Export)
+            g.setFill(Color.GRAY);
+            g.setFont(Font.font(16));
+            g.setTextAlign(TextAlignment.CENTER);
+            g.fillText("Leeres Diagramm – Rechtsklick hier oder Palette links. F1 = Hilfe",
+                    logischeBreite / 2, logischeHoehe / 3);
+            g.setTextAlign(TextAlignment.LEFT);
+        }
 
         // Vorschau während des Verbindens (nur auf dem Bildschirm).
         if (verbindungsStart != null) {

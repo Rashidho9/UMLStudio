@@ -25,6 +25,8 @@ import com.rashid.umlstudio.view.AnsichtZoom;
 import com.rashid.umlstudio.view.CodeDialoge;
 import com.rashid.umlstudio.view.DiagramView;
 import com.rashid.umlstudio.view.EigenschaftenPanel;
+import com.rashid.umlstudio.view.Hilfe;
+import com.rashid.umlstudio.view.KontextMenuePlan;
 import com.rashid.umlstudio.view.Palette;
 import com.rashid.umlstudio.view.PruefDialog;
 import com.rashid.umlstudio.view.VerbindungPanel;
@@ -263,6 +265,7 @@ public class UmlStudioApp extends Application {
             }
         });
         ansicht.setNachZoom(() -> zoomAnzeige.setText(AnsichtZoom.prozentText(ansicht.getZoom())));
+        ansicht.setKontextAktion(this::kontextAktion); // NEU (Punkt 3)
 
         BorderPane arbeitsbereich = new BorderPane();
         arbeitsbereich.setTop(leiste);
@@ -292,6 +295,10 @@ public class UmlStudioApp extends Application {
         loeschenAktualisieren(); // NEU Schritt 12
 
         wurzel.setCenter(arbeitsbereich);
+        // NEU (Punkt 3): Statuszeile mit Willkommens-Hinweis
+        Label status = new Label(Hilfe.WILLKOMMEN);
+        status.setPadding(new Insets(3, 8, 3, 8));
+        wurzel.setBottom(status);
 
         if (datei == null) {
             zustand.neu(controller.getVersion());
@@ -380,7 +387,48 @@ public class UmlStudioApp extends Application {
         Menu code = new Menu("Code");
         code.getItems().addAll(erzeugen, importieren, abgleichen, new SeparatorMenuItem(), anleitung);
 
-        return new MenuBar(datei, bearbeiten, ansichtMenue, export, code);
+        // NEU (Punkt 3): Menü „Hilfe“
+        MenuItem handbuch = new MenuItem("Handbuch");
+        handbuch.setAccelerator(new KeyCodeCombination(KeyCode.F1));
+        handbuch.setOnAction(e -> hilfeZeigen());
+        MenuItem kuerzel = new MenuItem("Tastenkürzel");
+        kuerzel.setOnAction(e -> CodeDialoge.bericht(stage, "Tastenkürzel", "Alle Tastenkürzel",
+                Hilfe.tastenText()));
+        MenuItem codeHilfe = new MenuItem("Code – Kurzanleitung");
+        codeHilfe.setOnAction(e -> CodeDialoge.bericht(stage, "Code – Kurzanleitung",
+                "So arbeiten UML und Java-Code zusammen", CodeDialoge.ANLEITUNG));
+        MenuItem ueber = new MenuItem("Über UMLStudio");
+        ueber.setOnAction(e -> CodeDialoge.bericht(stage, "Über UMLStudio", TITEL,
+                "UMLStudio – UML-Klassendiagramme mit Java-Code-Abgleich.\n"
+                        + "Von Rashid Hosseini, teilweise mit KI-Unterstützung entwickelt."));
+        Menu hilfe = new Menu("Hilfe");
+        hilfe.getItems().addAll(handbuch, kuerzel, codeHilfe, new SeparatorMenuItem(), ueber);
+
+        return new MenuBar(datei, bearbeiten, ansichtMenue, export, code, hilfe);
+    }
+
+    /** NEU (Punkt 3): Handbuch mit Tastenkürzeln. */
+    private void hilfeZeigen() {
+        CodeDialoge.bericht(stage, "Hilfe", "UMLStudio – Handbuch",
+                Hilfe.HANDBUCH + "\nTastenkürzel\n" + Hilfe.tastenText());
+    }
+
+    /** NEU (Punkt 3): führt einen Eintrag aus dem Kontextmenü aus. */
+    private void kontextAktion(KontextMenuePlan.Eintrag eintrag, double[] punkt) {
+        switch (eintrag.aktion()) {
+            case NEU_ELEMENT -> {
+                String label = Catalog.typ(controller.getDiagram().getType()).orElseThrow().nodeKinds()
+                        .stream().filter(k -> k.id().equals(eintrag.art())).map(k -> k.label())
+                        .findFirst().orElse(eintrag.art());
+                controller.elementHinzufuegen(eintrag.art(), label, punkt[0], punkt[1]);
+            }
+            case LOESCHEN -> loeschen();
+            case ABSTRAKT -> controller.getAusgewaehlt().ifPresent(
+                    n -> controller.abstraktSetzen(n, !KlassenInhalt.istAbstrakt(n)));
+            case EINPASSEN -> zoomEinpassen();
+            case HILFE -> hilfeZeigen();
+            case TRENNER -> { }
+        }
     }
 
     // ------------------------------------------------------------ Code (NEU: UML <-> Java)
