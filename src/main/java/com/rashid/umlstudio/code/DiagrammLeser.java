@@ -197,6 +197,11 @@ public final class DiagrammLeser {
                     a.startwert(), a.statisch(), null, null, false, false));
         }
         for (String zeile : KlassenInhalt.methoden(n)) {
+            String falsch = UmlPruefung.methodeFehler(zeile); // NEU (Punkt 2)
+            if (falsch != null) {
+                hinweise.add(k.getName() + ": Methode '" + zeile.trim() + "' übersprungen – " + falsch);
+                continue;
+            }
             UmlZeilen.Methode m = UmlZeilen.methode(zeile);
             if (m == null) {
                 hinweise.add(k.getName() + ": Methode '" + zeile + "' nicht verstanden, übersprungen.");

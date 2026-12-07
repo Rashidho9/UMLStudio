@@ -19,7 +19,11 @@ public final class PruefDialog {
 
     /** Prüft das Diagramm und zeigt das Ergebnis, ohne das Modell zu ändern. */
     public static void anzeigen(Window eigentuemer, Diagram diagram) {
-        List<Pruefmeldung> funde = DiagramPruefer.pruefe(diagram);
+        List<Pruefmeldung> funde = new java.util.ArrayList<>(DiagramPruefer.pruefe(diagram));
+        // NEU (Punkt 2): auch die UML-Zeilen auf Java-Tauglichkeit prüfen
+        for (String f : com.rashid.umlstudio.code.UmlPruefung.pruefen(diagram)) {
+            funde.add(new Pruefmeldung("ZEILE", null, f));
+        }
         Alert dialog = new Alert(
                 funde.isEmpty() ? AlertType.INFORMATION : AlertType.WARNING);
         dialog.initOwner(eigentuemer);

@@ -33,6 +33,7 @@ import com.rashid.umlstudio.code.CodeLeser;
 import com.rashid.umlstudio.code.DiagrammBauer;
 import com.rashid.umlstudio.code.DiagrammLeser;
 import com.rashid.umlstudio.code.JavaGenerator;
+import com.rashid.umlstudio.code.UmlPruefung;
 import com.rashid.umlstudio.code.KlassenModell;
 import java.nio.file.Files;
 import javafx.scene.layout.VBox;
@@ -386,6 +387,9 @@ public class UmlStudioApp extends Application {
 
     /** UML -> Code: erzeugt neue Java-Dateien, vorhandene bleiben unberührt. */
     private void codeErzeugen() {
+        if (!umlZeilenOk("Java-Code erzeugen")) {
+            return;
+        }
         Path ordner = codeOrdnerWaehlen("Zielordner für den Java-Code wählen");
         if (ordner == null) {
             return;
@@ -464,6 +468,9 @@ public class UmlStudioApp extends Application {
 
     /** Sicherer Abgleich: Neues wird geschrieben, Ändern/Löschen nur vorgeschlagen. */
     private void codeAbgleichen() {
+        if (!umlZeilenOk("Mit Code abgleichen")) {
+            return;
+        }
         Path ordner = codeOrdnerWaehlen("Java-Projekt zum Abgleichen wählen");
         if (ordner == null) {
             return;
@@ -488,6 +495,22 @@ public class UmlStudioApp extends Application {
         } catch (IOException | RuntimeException ex) {
             fehler("Abgleich fehlgeschlagen", ex.getMessage());
         }
+    }
+
+    /**
+     * NEU (Punkt 2): Prüft die UML-Zeilen vor dem Erzeugen. Bei Fehlern sieht
+     * der Nutzer eine Liste und entscheidet: abbrechen oder fehlerhafte Zeilen überspringen.
+     */
+    private boolean umlZeilenOk(String titel) {
+        List<String> fehler = UmlPruefung.pruefen(controller.getDiagram());
+        if (fehler.isEmpty()) {
+            return true;
+        }
+        return CodeDialoge.nachfragen(stage, titel + " – Zeilen prüfen",
+                fehler.size() + " Zeile(n) passen nicht zu Java. Trotzdem fortfahren?",
+                String.join("\n", fehler)
+                        + "\n\nOK = fortfahren (fehlerhafte Methoden werden übersprungen).\n"
+                        + "Abbrechen = erst im Eigenschaften-Feld korrigieren.");
     }
 
     /** Ordnerauswahl; merkt sich den letzten Ordner. @return Ordner oder null */
