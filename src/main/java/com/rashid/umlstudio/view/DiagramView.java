@@ -95,6 +95,13 @@ public class DiagramView extends Pane {
     private double rechtsStartY;
     private java.util.function.BiConsumer<KontextMenuePlan.Eintrag, double[]> kontextAktion;
     private javafx.scene.control.ContextMenu offenesMenue;
+    /** NEU (Punkt 8): IDs aller markierten Elemente (Mehrfachauswahl). */
+    private java.util.Set<String> markiert = new java.util.HashSet<>();
+    /** NEU (Punkt 8): Auswahlrahmen mit der Maus auf freier Fläche. */
+    private boolean rahmenAktiv;
+    private boolean rahmenDazu;
+    /** NEU (Punkt 8): Größe des Anfassers unten rechts in Bildschirm-Pixeln. */
+    private static final double ANFASSER = 9;
 
     /** Erstellt die Zeichenfläche für das Diagramm des Controllers. */
     public DiagramView(DocumentController controller) {
@@ -111,6 +118,14 @@ public class DiagramView extends Pane {
         canvas.setOnMousePressed(this::mausGedrueckt);
         canvas.setOnMouseDragged(this::mausGezogen);
         canvas.setOnMouseReleased(this::mausLosgelassen);
+        canvas.setOnMouseMoved(e -> { // NEU (Punkt 8): Zeiger über dem Anfasser
+            if (verschiebenModus) {
+                return;
+            }
+            boolean anfasser = ausgewaehlt != null && markiert.size() <= 1
+                    && imAnfasser(ausgewaehlt, dx(e), dy(e));
+            canvas.setCursor(anfasser ? Cursor.SE_RESIZE : Cursor.DEFAULT);
+        });
         canvas.setFocusTraversable(true);
     }
 
@@ -283,6 +298,8 @@ public class DiagramView extends Pane {
     public void aktualisieren() {
         ausgewaehlt = controller.getAusgewaehlt().orElse(null);
         ausgewaehlteKante = controller.getAusgewaehlteVerbindung().orElse(null); // NEU Schritt 12
+        markiert = new java.util.HashSet<>();
+        controller.getMehrfachauswahl().forEach(n -> markiert.add(n.getId())); // NEU (Punkt 8)
         zeichnen();
     }
 
@@ -335,19 +352,57 @@ public class DiagramView extends Pane {
             }
         }
 
-        Node n = Geometrie.treffer(diagram, x, y);
-        verbindungsStart = (n != null && verbinden) ? n : null;
-
         startX = x;
         startY = y;
         letzteX = x;
         letzteY = y;
 
-        controller.auswaehlen(n);
-        if (n != null && !verbinden) {
-            controller.zugBeginnen(n);
+        // NEU (Punkt 8): Anfasser unten rechts = Größe ändern
+        if (!verbinden && e.getButton() == MouseButton.PRIMARY && ausgewaehlt != null
+                && markiert.size() <= 1 && imAnfasser(ausgewaehlt, x, y)) {
+            verbindungsStart = null;
+            controller.groesseBeginnen(ausgewaehlt);
+            zeichnen();
+            return;
+        }
+
+        Node n = Geometrie.treffer(diagram, x, y);
+        verbindungsStart = (n != null && verbinden) ? n : null;
+
+        // NEU (Punkt 8): Strg+Klick schaltet ein Element in der Auswahl um
+        if (!verbinden && e.isShortcutDown() && e.getButton() == MouseButton.PRIMARY) {
+            if (n != null) {
+                controller.auswahlUmschalten(n);
+            } else {
+                rahmenAktiv = true;
+                rahmenDazu = true;
+            }
+            zeichnen();
+            return;
+        }
+
+        if (n != null && !verbinden && controller.istAusgewaehlt(n)
+                && controller.getMehrfachauswahl().size() > 1) {
+            controller.zugBeginnen(n); // ganze Auswahl verschieben
+        } else {
+            controller.auswaehlen(n);
+            if (n != null && !verbinden) {
+                controller.zugBeginnen(n);
+            }
+        }
+        if (n == null && !verbinden && e.getButton() == MouseButton.PRIMARY) {
+            rahmenAktiv = true; // NEU (Punkt 8): Auswahlrahmen aufziehen
+            rahmenDazu = false;
         }
         zeichnen();
+    }
+
+    /** NEU (Punkt 8): true, wenn der Punkt auf dem Größen-Anfasser liegt. */
+    private boolean imAnfasser(Node n, double x, double y) {
+        double a = ANFASSER / zoom;
+        double rx = n.getX() + n.getW();
+        double ry = n.getY() + n.getH();
+        return x >= rx - a && x <= rx + a / 2 && y >= ry - a && y <= ry + a / 2;
     }
 
     private void mausGezogen(MouseEvent e) {
@@ -364,6 +419,10 @@ public class DiagramView extends Pane {
         letzteX = dx(e);
         letzteY = dy(e);
 
+        if (rahmenAktiv) {
+            zeichnen(); // NEU (Punkt 8): nur den Rahmen neu zeichnen
+            return;
+        }
         if (verbindungsStart == null && controller.getAusgewaehlt().isPresent()) {
             // Der Abstand bezieht sich immer auf den Anfang des gesamten Zugs.
             controller.zugAktualisieren(letzteX - startX, letzteY - startY);
@@ -391,6 +450,18 @@ public class DiagramView extends Pane {
         }
         rechtsKlick = false;
 
+        if (rahmenAktiv) {
+            // NEU (Punkt 8): Auswahlrahmen abschließen
+            rahmenAktiv = false;
+            double x2 = dx(e);
+            double y2 = dy(e);
+            if (Math.abs(x2 - startX) > 3 || Math.abs(y2 - startY) > 3) {
+                controller.rahmenAuswaehlen(startX, startY, x2, y2, rahmenDazu);
+            }
+            zeichnen();
+            return;
+        }
+
         if (verbindungsStart != null) {
             Node ziel = Geometrie.treffer(diagram, dx(e), dy(e));
             controller.verbindungHinzufuegen(
@@ -410,7 +481,9 @@ public class DiagramView extends Pane {
         Node n = Geometrie.treffer(diagram, x, y);
         Edge k = n == null ? Geometrie.verbindungTreffer(diagram, x, y) : null;
         if (n != null) {
-            controller.auswaehlen(n);
+            if (!controller.istAusgewaehlt(n)) {
+                controller.auswaehlen(n); // NEU (Punkt 8): Mehrfachauswahl bleibt erhalten
+            }
         } else if (k != null) {
             controller.verbindungAuswaehlen(k);
         } else {
@@ -419,7 +492,8 @@ public class DiagramView extends Pane {
         var arten = com.rashid.umlstudio.model.catalog.Catalog.typ(diagram.getType())
                 .map(t -> t.nodeKinds()).orElse(List.of());
         javafx.scene.control.ContextMenu menue = new javafx.scene.control.ContextMenu();
-        for (KontextMenuePlan.Eintrag eintrag : KontextMenuePlan.eintraege(arten, n, k)) {
+        int anzahl = n == null ? 0 : controller.getMehrfachauswahl().size();
+        for (KontextMenuePlan.Eintrag eintrag : KontextMenuePlan.eintraege(arten, n, k, anzahl)) {
             if (eintrag.aktion() == KontextMenuePlan.Aktion.TRENNER) {
                 menue.getItems().add(new javafx.scene.control.SeparatorMenuItem());
                 continue;
@@ -455,6 +529,21 @@ public class DiagramView extends Pane {
             g.fillText("Leeres Diagramm – Rechtsklick hier oder Palette links. F1 = Hilfe",
                     logischeBreite / 2, logischeHoehe / 3);
             g.setTextAlign(TextAlignment.LEFT);
+        }
+
+        // NEU (Punkt 8): Anfasser und Auswahlrahmen (nur auf dem Bildschirm)
+        if (ausgewaehlt != null && markiert.size() <= 1) {
+            double a = ANFASSER / zoom;
+            g.setFill(AUSWAHL);
+            g.fillRect(ausgewaehlt.getX() + ausgewaehlt.getW() - a, ausgewaehlt.getY() + ausgewaehlt.getH() - a, a, a);
+        }
+        if (rahmenAktiv) {
+            g.setStroke(AUSWAHL);
+            g.setLineWidth(1 / zoom);
+            g.setLineDashes(5 / zoom);
+            g.strokeRect(Math.min(startX, letzteX), Math.min(startY, letzteY),
+                    Math.abs(letzteX - startX), Math.abs(letzteY - startY));
+            g.setLineDashes();
         }
 
         // Vorschau während des Verbindens (nur auf dem Bildschirm).
@@ -519,13 +608,16 @@ public class DiagramView extends Pane {
         // Auswahl kurz ausblenden, damit sie nicht blau im Bild erscheint.
         Node gemerkt = ausgewaehlt;
         Edge gemerkteKante = ausgewaehlteKante; // NEU Schritt 12
+        java.util.Set<String> gemerktMarkiert = markiert; // NEU (Punkt 8)
         ausgewaehlt = null;
         ausgewaehlteKante = null;
+        markiert = java.util.Set.of();
         try {
             inhaltZeichnen(g);
         } finally {
             ausgewaehlt = gemerkt;
             ausgewaehlteKante = gemerkteKante;
+            markiert = gemerktMarkiert;
             g.restore();
         }
 
@@ -554,8 +646,9 @@ public class DiagramView extends Pane {
         double w = n.getW();
         double h = n.getH();
 
-        g.setLineWidth(n == ausgewaehlt ? 2.5 : 1.2);
-        g.setStroke(n == ausgewaehlt ? AUSWAHL : Color.BLACK);
+        boolean sel = n == ausgewaehlt || markiert.contains(n.getId()); // NEU (Punkt 8)
+        g.setLineWidth(sel ? 2.5 : 1.2);
+        g.setStroke(sel ? AUSWAHL : Color.BLACK);
         g.setTextAlign(TextAlignment.CENTER);
         g.setTextBaseline(VPos.CENTER);
 

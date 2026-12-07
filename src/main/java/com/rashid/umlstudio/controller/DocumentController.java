@@ -37,6 +37,12 @@ public class DocumentController {
     private Node zugElement;
     private List<ElementStand> zugStart;
     private boolean zugAktiv;
+    /** NEU (Punkt 8): alle Elemente, die beim Zug mitbewegt werden. */
+    private List<Node> zugElemente = List.of();
+    /** NEU (Punkt 8): true = Größe ändern statt verschieben. */
+    private boolean zugGroesse;
+    /** NEU (Punkt 8): weitere ausgewählte Elemente neben dem Haupt-Element. */
+    private final java.util.LinkedHashSet<String> weitereIds = new java.util.LinkedHashSet<>();
 
     /** NEU Schritt 9: zählt jede echte Änderung (auch Undo/Redo), nicht das Auswählen. */
     private long version;
@@ -75,7 +81,280 @@ public class DocumentController {
     public void auswaehlen(Node n) {
         ausgewaehltId = n == null ? null : n.getId();
         ausgewaehlteVerbindungId = null;
+        weitereIds.clear(); // NEU (Punkt 8)
         benachrichtigen();
+    }
+
+    // ------------------------------------------------------------ NEU (Punkt 8): Mehrfachauswahl
+
+    /** Alle ausgewählten Elemente, das Haupt-Element zuerst. */
+    public List<Node> getMehrfachauswahl() {
+        List<Node> liste = new ArrayList<>();
+        getAusgewaehlt().ifPresent(liste::add);
+        for (String id : weitereIds) {
+            diagram.node(id).ifPresent(liste::add);
+        }
+        return liste;
+    }
+
+    /** true, wenn das Element zur Auswahl gehört. */
+    public boolean istAusgewaehlt(Node n) {
+        return n != null && (n.getId().equals(ausgewaehltId) || weitereIds.contains(n.getId()));
+    }
+
+    /** Strg+Klick: Element zur Auswahl hinzufügen oder wieder entfernen. */
+    public void auswahlUmschalten(Node n) {
+        if (n == null) {
+            return;
+        }
+        ausgewaehlteVerbindungId = null;
+        if (n.getId().equals(ausgewaehltId)) {
+            ausgewaehltId = weitereIds.isEmpty() ? null : weitereIds.iterator().next();
+            weitereIds.remove(ausgewaehltId);
+        } else if (!weitereIds.remove(n.getId())) {
+            if (ausgewaehltId == null) {
+                ausgewaehltId = n.getId();
+            } else {
+                weitereIds.add(n.getId());
+            }
+        }
+        benachrichtigen();
+    }
+
+    /** Wählt alle Elemente, die ganz im Rechteck liegen (Auswahlrahmen). */
+    public void rahmenAuswaehlen(double x1, double y1, double x2, double y2, boolean dazu) {
+        double links = Math.min(x1, x2);
+        double rechts = Math.max(x1, x2);
+        double oben = Math.min(y1, y2);
+        double unten = Math.max(y1, y2);
+        if (!dazu) {
+            ausgewaehltId = null;
+            weitereIds.clear();
+        }
+        ausgewaehlteVerbindungId = null;
+        for (Node n : diagram.getNodes()) {
+            if (n.getX() >= links && n.getY() >= oben
+                    && n.getX() + n.getW() <= rechts && n.getY() + n.getH() <= unten
+                    && !istAusgewaehlt(n)) {
+                if (ausgewaehltId == null) {
+                    ausgewaehltId = n.getId();
+                } else {
+                    weitereIds.add(n.getId());
+                }
+            }
+        }
+        benachrichtigen();
+    }
+
+    /** Strg+A: alle Elemente auswählen. */
+    public void alleAuswaehlen() {
+        rahmenAuswaehlen(-1e9, -1e9, 1e9, 1e9, false);
+    }
+
+    /** Ausgewählte Elemente ohne die, deren Paket schon ausgewählt ist. */
+    private List<Node> oberste(List<Node> auswahl) {
+        java.util.Set<String> ids = new java.util.HashSet<>();
+        auswahl.forEach(n -> ids.add(n.getId()));
+        List<Node> ergebnis = new ArrayList<>();
+        for (Node n : auswahl) {
+            boolean innen = false;
+            String p = n.getParentId();
+            for (int schutz = 0; p != null && schutz < 100; schutz++) {
+                if (ids.contains(p)) {
+                    innen = true;
+                    break;
+                }
+                p = diagram.node(p).map(Node::getParentId).orElse(null);
+            }
+            if (!innen) {
+                ergebnis.add(n);
+            }
+        }
+        return ergebnis;
+    }
+
+    /** Art der Ausrichtung. */
+    public enum Ausrichtung { LINKS, RECHTS, OBEN, UNTEN, MITTE_WAAGRECHT, MITTE_SENKRECHT,
+        VERTEILEN_WAAGRECHT, VERTEILEN_SENKRECHT }
+
+    /**
+     * Richtet die ausgewählten Elemente aneinander aus (ein Undo-Schritt).
+     *
+     * @return true, wenn sich etwas bewegt hat
+     */
+    public boolean ausrichten(Ausrichtung art) {
+        List<Node> auswahl = oberste(getMehrfachauswahl());
+        if (auswahl.size() < 2) {
+            return false;
+        }
+        return alsSchritt("Ausrichten", () -> {
+            double links = auswahl.stream().mapToDouble(Node::getX).min().orElse(0);
+            double rechts = auswahl.stream().mapToDouble(n -> n.getX() + n.getW()).max().orElse(0);
+            double oben = auswahl.stream().mapToDouble(Node::getY).min().orElse(0);
+            double unten = auswahl.stream().mapToDouble(n -> n.getY() + n.getH()).max().orElse(0);
+            switch (art) {
+                case LINKS -> auswahl.forEach(n -> bewegen(n, links - n.getX(), 0));
+                case RECHTS -> auswahl.forEach(n -> bewegen(n, rechts - n.getW() - n.getX(), 0));
+                case OBEN -> auswahl.forEach(n -> bewegen(n, 0, oben - n.getY()));
+                case UNTEN -> auswahl.forEach(n -> bewegen(n, 0, unten - n.getH() - n.getY()));
+                case MITTE_WAAGRECHT -> auswahl.forEach(
+                        n -> bewegen(n, 0, (oben + unten) / 2 - n.getH() / 2 - n.getY()));
+                case MITTE_SENKRECHT -> auswahl.forEach(
+                        n -> bewegen(n, (links + rechts) / 2 - n.getW() / 2 - n.getX(), 0));
+                case VERTEILEN_WAAGRECHT -> verteilen(auswahl, true, links, rechts);
+                case VERTEILEN_SENKRECHT -> verteilen(auswahl, false, oben, unten);
+            }
+        });
+    }
+
+    /** Gleiche Abstände zwischen den Elementen (erstes und letztes bleiben stehen). */
+    private void verteilen(List<Node> auswahl, boolean waagrecht, double anfang, double ende) {
+        if (auswahl.size() < 3) {
+            return;
+        }
+        List<Node> sortiert = new ArrayList<>(auswahl);
+        sortiert.sort(java.util.Comparator.comparingDouble(n -> waagrecht ? n.getX() : n.getY()));
+        double belegt = sortiert.stream().mapToDouble(n -> waagrecht ? n.getW() : n.getH()).sum();
+        double luecke = (ende - anfang - belegt) / (sortiert.size() - 1);
+        double pos = anfang;
+        for (Node n : sortiert) {
+            if (waagrecht) {
+                bewegen(n, pos - n.getX(), 0);
+                pos += n.getW() + luecke;
+            } else {
+                bewegen(n, 0, pos - n.getY());
+                pos += n.getH() + luecke;
+            }
+        }
+    }
+
+    private void bewegen(Node n, double dx, double dy) {
+        if (dx != 0 || dy != 0) {
+            ElementBearbeitung.verschiebenMitNachkommen(diagram, n, dx, dy);
+        }
+    }
+
+    /**
+     * Führt eine Änderung an Positionen/Größen als EINEN Undo-Schritt aus.
+     * Vorher und nachher werden alle Elemente gemerkt.
+     */
+    private boolean alsSchritt(String name, Runnable aenderung) {
+        zugZuerstBeenden();
+        List<ElementStand> vorher = new ArrayList<>();
+        diagram.getNodes().forEach(n -> vorher.add(new ElementStand(n)));
+        aenderung.run();
+        List<ElementStand> nachher = new ArrayList<>();
+        diagram.getNodes().forEach(n -> nachher.add(new ElementStand(n)));
+        if (vorher.equals(nachher)) {
+            return false;
+        }
+        stellenHer(vorher);
+        String haupt = ausgewaehltId;
+        List<String> weitere = new ArrayList<>(weitereIds);
+        history.ausfuehren(new Command(name, () -> {
+            stellenHer(nachher);
+            auswahlSetzen(haupt, weitere);
+        }, () -> {
+            stellenHer(vorher);
+            auswahlSetzen(haupt, weitere);
+        }));
+        version++;
+        benachrichtigen();
+        return true;
+    }
+
+    private void auswahlSetzen(String haupt, List<String> weitere) {
+        ausgewaehltId = haupt;
+        weitereIds.clear();
+        weitereIds.addAll(weitere);
+        ausgewaehlteVerbindungId = null;
+    }
+
+    /** Kopiert die Auswahl (mit Paketinhalt) in die Ablage. @return Anzahl kopierter Elemente */
+    public int kopieren(Zwischenablage ablage) {
+        List<Node> auswahl = getMehrfachauswahl();
+        if (auswahl.isEmpty()) {
+            return 0;
+        }
+        java.util.Set<String> ids = new java.util.LinkedHashSet<>();
+        for (Node n : auswahl) {
+            ids.add(n.getId());
+            ids.addAll(diagram.descendants(n.getId()));
+        }
+        List<Node> knoten = new ArrayList<>();
+        for (Node n : diagram.getNodes()) {
+            if (ids.contains(n.getId())) {
+                knoten.add(n); // Reihenfolge des Diagramms: Pakete vor ihrem Inhalt
+            }
+        }
+        ablage.setzen(knoten, diagram.getEdges());
+        return knoten.size();
+    }
+
+    /**
+     * Fügt Kopien aus der Ablage ein (ein Undo-Schritt) und wählt sie aus.
+     *
+     * @param x linke obere Ecke oder Double.NaN für „etwas versetzt“
+     * @return Anzahl eingefügter Elemente
+     */
+    public int einfuegen(Zwischenablage ablage, double x, double y) {
+        zugZuerstBeenden();
+        if (ablage == null || ablage.istLeer()) {
+            return 0;
+        }
+        Zwischenablage.Einfuegung e = ablage.neueKopien(x, y);
+        List<String> neueIds = new ArrayList<>();
+        e.knoten().forEach(n -> neueIds.add(n.getId()));
+        String haupt = neueIds.get(0);
+        List<String> weitere = new ArrayList<>(neueIds.subList(1, neueIds.size()));
+        history.ausfuehren(new Command("Einfügen", () -> {
+            for (Node n : e.knoten()) {
+                if (!diagram.getNodes().contains(n)) {
+                    diagram.addNode(n);
+                }
+            }
+            for (Edge k : e.kanten()) {
+                if (!diagram.getEdges().contains(k)) {
+                    diagram.addEdge(k);
+                }
+            }
+            auswahlSetzen(haupt, weitere);
+        }, () -> {
+            diagram.getEdges().removeAll(e.kanten());
+            diagram.getNodes().removeAll(e.knoten());
+            auswahlSetzen(null, List.of());
+        }));
+        version++;
+        benachrichtigen();
+        return e.knoten().size();
+    }
+
+    /** Löscht alle ausgewählten Elemente samt Inhalt und Linien als EIN Undo-Schritt. */
+    private boolean mehrereLoeschen(List<Node> auswahl) {
+        List<String> ids = new ArrayList<>();
+        for (Node n : auswahl) {
+            ids.add(n.getId());
+            ids.addAll(diagram.descendants(n.getId()));
+        }
+        List<Node> knoten = new ArrayList<>();
+        for (Node n : diagram.getNodes()) {
+            if (ids.contains(n.getId())) {
+                knoten.add(n);
+            }
+        }
+        Loeschung loeschung = new Loeschung(diagram, knoten, diagram.edgesOf(ids));
+        String haupt = ausgewaehltId;
+        List<String> weitere = new ArrayList<>(weitereIds);
+        history.ausfuehren(new Command("Elemente löschen", () -> {
+            loeschung.entfernen();
+            auswahlSetzen(null, List.of());
+        }, () -> {
+            loeschung.einfuegen();
+            auswahlSetzen(haupt, weitere);
+        }));
+        version++;
+        benachrichtigen();
+        return true;
     }
 
     /**
@@ -99,6 +378,7 @@ public class DocumentController {
     public void verbindungAuswaehlen(Edge kante) {
         ausgewaehlteVerbindungId = kante == null ? null : kante.getId();
         ausgewaehltId = null;
+        weitereIds.clear(); // NEU (Punkt 8)
         benachrichtigen();
     }
 
@@ -271,6 +551,10 @@ public class DocumentController {
      */
     public boolean loeschen() {
         zugZuerstBeenden();
+        List<Node> mehrere = getMehrfachauswahl();
+        if (mehrere.size() > 1) {
+            return mehrereLoeschen(mehrere); // NEU (Punkt 8)
+        }
         Optional<Node> element = getAusgewaehlt();
         if (element.isPresent()) {
             return elementLoeschen(element.get());
@@ -360,6 +644,7 @@ public class DocumentController {
 
     /** Entfernt Auswahl-IDs, deren Element bzw. Verbindung nicht mehr existiert. */
     private void auswahlBereinigen() {
+        weitereIds.removeIf(id -> diagram.node(id).isEmpty()); // NEU (Punkt 8)
         if (ausgewaehltId != null && diagram.node(ausgewaehltId).isEmpty()) {
             ausgewaehltId = null;
         }
@@ -565,10 +850,42 @@ public class DocumentController {
         }
         zugZuerstBeenden();
         zugElement = element;
-        zugStart = standVon(element);
+        zugGroesse = false;
+        // NEU (Punkt 8): Gehört das Element zu einer Mehrfachauswahl, wandern alle mit.
+        if (istAusgewaehlt(element) && !weitereIds.isEmpty()) {
+            zugElemente = oberste(getMehrfachauswahl());
+        } else {
+            zugElemente = List.of(element);
+            ausgewaehltId = element.getId();
+            weitereIds.clear();
+        }
+        zugStart = standVonAllen(zugElemente);
+        zugAktiv = true;
+        benachrichtigen();
+    }
+
+    /** NEU (Punkt 8): Größe mit der Maus ändern (Anfasser unten rechts). */
+    public void groesseBeginnen(Node element) {
+        if (element == null) {
+            return;
+        }
+        zugZuerstBeenden();
+        zugElement = element;
+        zugElemente = List.of(element);
+        zugGroesse = true;
+        zugStart = List.of(new ElementStand(element));
         zugAktiv = true;
         ausgewaehltId = element.getId();
+        weitereIds.clear();
         benachrichtigen();
+    }
+
+    private List<ElementStand> standVonAllen(List<Node> elemente) {
+        List<ElementStand> liste = new ArrayList<>();
+        for (Node n : elemente) {
+            liste.addAll(standVon(n));
+        }
+        return liste;
     }
 
     /**
@@ -580,7 +897,18 @@ public class DocumentController {
             return;
         }
         stellenHer(zugStart);
-        ElementBearbeitung.verschiebenMitNachkommen(diagram, zugElement, dx, dy);
+        if (zugGroesse) {
+            // NEU (Punkt 8): nicht kleiner als der Inhalt
+            double w = Math.max(com.rashid.umlstudio.model.KlassenLayout.mindestBreite(zugElement),
+                    zugElement.getW() + dx);
+            double h = Math.max(com.rashid.umlstudio.model.KlassenLayout.mindestHoehe(zugElement),
+                    zugElement.getH() + dy);
+            zugElement.setGroesse(Math.max(40, w), Math.max(30, h));
+        } else {
+            for (Node n : zugElemente) {
+                ElementBearbeitung.verschiebenMitNachkommen(diagram, n, dx, dy);
+            }
+        }
         benachrichtigen();
     }
 
@@ -590,24 +918,28 @@ public class DocumentController {
             zugAktiv = false;
             return;
         }
-        List<ElementStand> ende = standVon(zugElement);
+        List<ElementStand> ende = zugGroesse ? List.of(new ElementStand(zugElement)) : standVonAllen(zugElemente);
         List<ElementStand> start = zugStart;
-        String id = zugElement.getId();
+        String id = ausgewaehltId != null ? ausgewaehltId : zugElement.getId();
+        List<String> weitere = new ArrayList<>(weitereIds);
+        String name = zugGroesse ? "Größe ändern" : "Verschieben";
         zugAktiv = false;
         zugElement = null;
+        zugElemente = List.of();
         zugStart = null;
+        zugGroesse = false;
         if (start.equals(ende)) {
             benachrichtigen();
             return;
         }
-        Command befehl = new Command("Verschieben",
+        Command befehl = new Command(name,
                 () -> {
                     stellenHer(ende);
-                    ausgewaehltId = id;
+                    auswahlSetzen(id, weitere);
                 },
                 () -> {
                     stellenHer(start);
-                    ausgewaehltId = id;
+                    auswahlSetzen(id, weitere);
                 });
         history.aufnehmen(befehl);
         version++; // NEU Schritt 9

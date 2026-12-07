@@ -9,6 +9,7 @@ import java.util.Optional;
 import com.rashid.umlstudio.controller.DateiZustand;
 import com.rashid.umlstudio.controller.DocumentController;
 import com.rashid.umlstudio.controller.ProjektSitzung;
+import com.rashid.umlstudio.controller.Zwischenablage;
 import com.rashid.umlstudio.export.ExportBereich;
 import com.rashid.umlstudio.export.PngExporter;
 import com.rashid.umlstudio.export.SvgExporter;
@@ -105,6 +106,8 @@ public class UmlStudioApp extends Application {
     private DocumentController controller;
     /** NEU (Punkt 7): alle Diagramme des Projekts mit ihren Controllern. */
     private ProjektSitzung sitzung;
+    /** NEU (Punkt 8): Ablage für Kopieren/Einfügen, gilt für alle Diagramme. */
+    private final Zwischenablage ablage = new Zwischenablage();
     private DiagramView ansicht;
     private long autosaveVersion;
     private Timeline autosaveTimer;
@@ -430,8 +433,37 @@ public class UmlStudioApp extends Application {
         loeschenEintrag.setOnAction(e -> loeschen());
         loeschenEintrag.setDisable(true);
 
+        // NEU (Punkt 8): Kopieren/Einfügen und Ausrichten. Die Tasten laufen über
+        // tastenkuerzel(), damit Strg+C/V in Textfeldern normal funktioniert.
+        MenuItem ausschneiden = new MenuItem("Ausschneiden (Strg+X)");
+        ausschneiden.setOnAction(e -> ausschneiden());
+        MenuItem kopieren = new MenuItem("Kopieren (Strg+C)");
+        kopieren.setOnAction(e -> kopieren());
+        MenuItem einfuegen = new MenuItem("Einfügen (Strg+V)");
+        einfuegen.setOnAction(e -> einfuegen(Double.NaN, Double.NaN));
+        MenuItem duplizieren = new MenuItem("Duplizieren (Strg+D)");
+        duplizieren.setOnAction(e -> duplizieren());
+        MenuItem alles = new MenuItem("Alles auswählen (Strg+A)");
+        alles.setOnAction(e -> controller.alleAuswaehlen());
+        Menu ausrichten = new Menu("Ausrichten (ab 2 Elementen)");
+        for (DocumentController.Ausrichtung art : DocumentController.Ausrichtung.values()) {
+            MenuItem item = new MenuItem(switch (art) {
+                case LINKS -> "Links";
+                case RECHTS -> "Rechts";
+                case OBEN -> "Oben";
+                case UNTEN -> "Unten";
+                case MITTE_WAAGRECHT -> "Waagrecht mittig";
+                case MITTE_SENKRECHT -> "Senkrecht mittig";
+                case VERTEILEN_WAAGRECHT -> "Waagrecht verteilen (ab 3)";
+                case VERTEILEN_SENKRECHT -> "Senkrecht verteilen (ab 3)";
+            });
+            item.setOnAction(e -> controller.ausrichten(art));
+            ausrichten.getItems().add(item);
+        }
+
         Menu bearbeiten = new Menu("Bearbeiten");
-        bearbeiten.getItems().add(loeschenEintrag);
+        bearbeiten.getItems().addAll(ausschneiden, kopieren, einfuegen, duplizieren, new SeparatorMenuItem(),
+                alles, ausrichten, new SeparatorMenuItem(), loeschenEintrag);
         bearbeiten.setOnShowing(e -> loeschenAktualisieren());
 
         MenuItem vergroessern = new MenuItem("Vergrößern");
@@ -513,6 +545,29 @@ public class UmlStudioApp extends Application {
         }
     }
 
+    // ------------------------------------------------------------ NEU (Punkt 8): Ablage
+
+    private void kopieren() {
+        controller.kopieren(ablage);
+    }
+
+    private void ausschneiden() {
+        if (controller.kopieren(ablage) > 0) {
+            controller.loeschen();
+        }
+    }
+
+    private void einfuegen(double x, double y) {
+        controller.einfuegen(ablage, x, y);
+    }
+
+    private void duplizieren() {
+        Zwischenablage nurHier = new Zwischenablage();
+        if (controller.kopieren(nurHier) > 0) {
+            controller.einfuegen(nurHier, Double.NaN, Double.NaN);
+        }
+    }
+
     /** NEU (Punkt 6): ordnet das Diagramm an (rückgängig mit Strg+Z) und passt es ein. */
     private void neuAnordnen() {
         if (controller.neuAnordnen()) {
@@ -540,6 +595,13 @@ public class UmlStudioApp extends Application {
                     n -> controller.abstraktSetzen(n, !KlassenInhalt.istAbstrakt(n)));
             case EINPASSEN -> zoomEinpassen();
             case NEU_ANORDNEN -> neuAnordnen();
+            case KOPIEREN -> kopieren();
+            case DUPLIZIEREN -> duplizieren();
+            case EINFUEGEN -> einfuegen(punkt[0], punkt[1]);
+            case LINKS -> controller.ausrichten(DocumentController.Ausrichtung.LINKS);
+            case OBEN -> controller.ausrichten(DocumentController.Ausrichtung.OBEN);
+            case MITTE_SENKRECHT -> controller.ausrichten(DocumentController.Ausrichtung.MITTE_SENKRECHT);
+            case MITTE_WAAGRECHT -> controller.ausrichten(DocumentController.Ausrichtung.MITTE_WAAGRECHT);
             case HILFE -> hilfeZeigen();
             case TRENNER -> { }
         }
@@ -1023,6 +1085,22 @@ public class UmlStudioApp extends Application {
         }
         if (!e.isControlDown() || e.isAltDown() || e.isMetaDown()) {
             return;
+        }
+        // NEU (Punkt 8): Ablage-Tasten nur, wenn kein Textfeld den Fokus hat
+        if (!textfeldHatFokus() && !e.isShiftDown()) {
+            Runnable aktion = switch (e.getCode()) {
+                case C -> this::kopieren;
+                case X -> this::ausschneiden;
+                case V -> () -> einfuegen(Double.NaN, Double.NaN);
+                case D -> this::duplizieren;
+                case A -> controller::alleAuswaehlen;
+                default -> null;
+            };
+            if (aktion != null) {
+                aktion.run();
+                e.consume();
+                return;
+            }
         }
         if (e.getCode() == KeyCode.Z && e.isShiftDown()) {
             controller.wiederholen();
