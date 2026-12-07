@@ -29,6 +29,8 @@ import com.rashid.umlstudio.view.CodeDialoge;
 import com.rashid.umlstudio.view.DiagramView;
 import com.rashid.umlstudio.view.EigenschaftenPanel;
 import com.rashid.umlstudio.view.Hilfe;
+import com.rashid.umlstudio.view.TastenBelegung;
+import com.rashid.umlstudio.view.TastenBelegung.Befehl;
 import com.rashid.umlstudio.view.KontextMenuePlan;
 import com.rashid.umlstudio.view.KlassenSuche;
 import com.rashid.umlstudio.view.Palette;
@@ -1133,73 +1135,54 @@ public class UmlStudioApp extends Application {
      * aber nur, wenn kein Textfeld den Fokus hat.
      */
     private void tastenkuerzel(KeyEvent e) {
-        if (e.getCode() == KeyCode.SPACE && !e.isControlDown()
-                && !e.isAltDown() && !e.isMetaDown()) {
-            if (!textfeldHatFokus() && ansicht != null) {
-                ansicht.setVerschiebenModus(true);
-                e.consume();
+        // GEÄNDERT (Punkt 14): welche Taste was bedeutet, steht in TastenBelegung (getestet)
+        Befehl b = TastenBelegung.befehl(e.getCode(), e.isControlDown(),
+                e.isShiftDown(), e.isAltDown(), e.isMetaDown(), textfeldHatFokus());
+        boolean erledigt = true;
+        switch (b) {
+            case VERSCHIEBEN_AN -> {
+                if (ansicht != null) {
+                    ansicht.setVerschiebenModus(true);
+                } else {
+                    erledigt = false;
+                }
             }
-            return;
-        }
-        if (e.getCode() == KeyCode.BACK_SPACE && !e.isControlDown()
-                && !e.isAltDown() && !e.isMetaDown() && !e.isShiftDown()) {
-            if (!textfeldHatFokus() && controller.kannLoeschen()) {
-                controller.loeschen();
-                e.consume();
+            case LOESCHEN -> {
+                if (controller.kannLoeschen()) {
+                    controller.loeschen();
+                } else {
+                    erledigt = false;
+                }
             }
-            return;
-        }
-        if (e.getCode() == KeyCode.F3 && suchfeld != null) {
-            suchen(suchfeld.getText()); // NEU (Punkt 9)
-            e.consume();
-            return;
-        }
-        if (!e.isControlDown() || e.isAltDown() || e.isMetaDown()) {
-            return;
-        }
-        if (e.getCode() == KeyCode.F && !e.isShiftDown() && suchfeld != null) {
-            suchfeld.requestFocus(); // NEU (Punkt 9)
-            suchfeld.selectAll();
-            e.consume();
-            return;
-        }
-        // NEU (Punkt 8): Ablage-Tasten nur, wenn kein Textfeld den Fokus hat
-        if (!textfeldHatFokus() && !e.isShiftDown()) {
-            Runnable aktion = switch (e.getCode()) {
-                case C -> this::kopieren;
-                case X -> this::ausschneiden;
-                case V -> () -> einfuegen(Double.NaN, Double.NaN);
-                case D -> this::duplizieren;
-                case A -> controller::alleAuswaehlen;
-                default -> null;
-            };
-            if (aktion != null) {
-                aktion.run();
-                e.consume();
-                return;
+            case WEITERSUCHEN -> {
+                if (suchfeld != null) {
+                    suchen(suchfeld.getText());
+                } else {
+                    erledigt = false;
+                }
             }
+            case SUCHEN -> {
+                if (suchfeld != null) {
+                    suchfeld.requestFocus();
+                    suchfeld.selectAll();
+                } else {
+                    erledigt = false;
+                }
+            }
+            case KOPIEREN -> kopieren();
+            case AUSSCHNEIDEN -> ausschneiden();
+            case EINFUEGEN -> einfuegen(Double.NaN, Double.NaN);
+            case DUPLIZIEREN -> duplizieren();
+            case ALLE_AUSWAEHLEN -> controller.alleAuswaehlen();
+            case RUECKGAENGIG -> controller.rueckgaengig();
+            case WIEDERHOLEN -> controller.wiederholen();
+            case ZOOM_PLUS -> zoomVergroessern();
+            case ZOOM_MINUS -> zoomVerkleinern();
+            case ZOOM_EINPASSEN -> zoomEinpassen();
+            case ZOOM_100 -> zoomHundert();
+            default -> erledigt = false;
         }
-        if (e.getCode() == KeyCode.Z && e.isShiftDown()) {
-            controller.wiederholen();
-            e.consume();
-        } else if (e.getCode() == KeyCode.Z) {
-            controller.rueckgaengig();
-            e.consume();
-        } else if (e.getCode() == KeyCode.Y) {
-            controller.wiederholen();
-            e.consume();
-        } else if (e.getCode() == KeyCode.PLUS || e.getCode() == KeyCode.ADD
-                || e.getCode() == KeyCode.EQUALS) {
-            zoomVergroessern();
-            e.consume();
-        } else if (e.getCode() == KeyCode.MINUS || e.getCode() == KeyCode.SUBTRACT) {
-            zoomVerkleinern();
-            e.consume();
-        } else if (e.getCode() == KeyCode.DIGIT0 || e.getCode() == KeyCode.NUMPAD0) {
-            zoomEinpassen();
-            e.consume();
-        } else if (e.getCode() == KeyCode.DIGIT1 || e.getCode() == KeyCode.NUMPAD1) {
-            zoomHundert();
+        if (erledigt) {
             e.consume();
         }
     }
