@@ -180,16 +180,49 @@ public final class DiagrammBauer {
                     default -> "association";
                 };
                 Edge e = new Edge(art, quelle.getId(), ziel.getId());
-                VerbindungsDaten.setzen(e, VerbindungsDaten.MULT_ZIEL, mult(f));
+                VerbindungsDaten.setzen(e, VerbindungsDaten.MULT_ZIEL, mult(k, f));
                 VerbindungsDaten.setzen(e, VerbindungsDaten.ROLLE_ZIEL, f.name());
                 if (zurueck != null) {
-                    VerbindungsDaten.setzen(e, VerbindungsDaten.MULT_QUELLE, mult(zurueck));
+                    VerbindungsDaten.setzen(e, VerbindungsDaten.MULT_QUELLE, mult(modelle.get(f.zielKlasse()), zurueck));
                     VerbindungsDaten.setzen(e, VerbindungsDaten.ROLLE_QUELLE, zurueck.name());
                     VerbindungsDaten.setzen(e, VerbindungsDaten.RICHTUNG, VerbindungsDaten.RICHTUNG_BEIDE);
+                } else {
+                    // NEU (Punkt 4): einseitige Linie behält ihre Richtung (Pfeil zum Ziel)
+                    VerbindungsDaten.setzen(e, VerbindungsDaten.RICHTUNG, VerbindungsDaten.RICHTUNG_ZIEL);
+                    String gegen = k.gegenMult(f.name());
+                    if (gegen != null) {
+                        VerbindungsDaten.setzen(e, VerbindungsDaten.MULT_QUELLE, gegen);
+                    }
                 }
                 d.addEdge(e);
             }
         }
+        // NEU (Punkt 4): «use»-Abhängigkeiten als gestrichelte Linie
+        for (KlassenModell k : modelle.values()) {
+            Node quelle = knoten.get(k.getName());
+            for (String name : k.getAbhaengigkeiten()) {
+                Node ziel = knoten.get(name);
+                if (ziel == null || ziel == quelle || verbunden(d, quelle, ziel)) {
+                    continue;
+                }
+                Edge e = new Edge("dependency", quelle.getId(), ziel.getId());
+                e.setName("«use»");
+                d.addEdge(e);
+            }
+        }
+    }
+
+    /** true, wenn zwischen den beiden Elementen schon eine Linie (gleich welche Richtung) liegt. */
+    private static boolean verbunden(Diagram d, Node a, Node b) {
+        return d.getEdges().stream().anyMatch(e ->
+                (e.getSourceId().equals(a.getId()) && e.getTargetId().equals(b.getId()))
+                || (e.getSourceId().equals(b.getId()) && e.getTargetId().equals(a.getId())));
+    }
+
+    /** NEU (Punkt 4): gemerkte Multiplizität (z. B. "1..*") hat Vorrang. */
+    private static String mult(KlassenModell k, Feld f) {
+        String gemerkt = k == null ? null : k.mult(f.name());
+        return gemerkt != null ? gemerkt : mult(f);
     }
 
     private static String mult(Feld f) {

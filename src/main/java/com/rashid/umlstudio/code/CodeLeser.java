@@ -20,6 +20,7 @@ import com.github.javaparser.ParserConfiguration;
 import com.github.javaparser.ast.CompilationUnit;
 import com.github.javaparser.ast.NodeList;
 import com.github.javaparser.ast.body.BodyDeclaration;
+import com.github.javaparser.ast.body.CallableDeclaration;
 import com.github.javaparser.ast.body.ClassOrInterfaceDeclaration;
 import com.github.javaparser.ast.body.ConstructorDeclaration;
 import com.github.javaparser.ast.body.EnumConstantDeclaration;
@@ -53,7 +54,9 @@ public final class CodeLeser {
 
     /** Merk-Kommentar, z. B. "// UML: Komposition". */
     private static final Pattern MARKE = Pattern.compile(
-            "(?i)UML:\\s*(Komposition|Aggregation|Assoziation)");
+            "(?i)UML:\\s*(Komposition|Aggregation|Assoziation)"
+            + "(?:\\s+([0-9]+\\.\\.[0-9*]+|\\*|[0-9]+))?"           // NEU (Punkt 4): z. B. 1..*
+            + "(?:\\s*\\(andere Seite:\\s*([0-9]+\\.\\.[0-9*]+|\\*|[0-9]+)\\s*\\))?");
 
     /** Gelesene Klassen, nicht lesbare Dateien (fehler) und Hinweise. */
     public record Ergebnis(List<KlassenModell> klassen, List<String> fehler, List<String> hinweise) {
@@ -189,7 +192,16 @@ public final class CodeLeser {
         for (FieldDeclaration f : t.getFields()) {
             String sicht = schnittstelle ? "+" : UmlZeilen.umlSichtbarkeit(f.isPublic(), f.isPrivate(), f.isProtected());
             for (VariableDeclarator v : f.getVariables()) {
-                k.getFelder().add(feld(t, f, v, sicht, bekannt, schnittstelle));
+                KlassenModell.Feld neu = feld(t, f, v, sicht, bekannt, schnittstelle);
+                k.getFelder().add(neu);
+                if (neu.istBeziehung()) {
+                    // NEU (Punkt 4): Multiplizitäten aus dem Merk-Kommentar
+                    Matcher m = merkKommentar(f);
+                    if (m != null) {
+                        k.setMult(neu.name(), m.group(2));
+                        k.setGegenMult(neu.name(), m.group(3));
+                    }
+                }
             }
         }
         // Konstruktoren
@@ -212,6 +224,7 @@ public final class CodeLeser {
             k.getMethoden().add(new UmlZeilen.Methode(sicht, m.getNameAsString(), ps,
                     m.getType().asString(), m.isStatic(), abstrakt));
         }
+        abhaengigkeitenLesen(t, k, bekannt);
         int innere = (int) t.getMembers().stream().filter(BodyDeclaration::isTypeDeclaration).count();
         if (innere > 0) {
             hinweise.add(k.getName() + ": " + innere + " innere Klasse(n) werden nicht angezeigt.");
@@ -270,6 +283,54 @@ public final class CodeLeser {
             return null;
         }
         return new Ziel(name, false, false);
+    }
+
+    /**
+     * NEU (Punkt 4): «use»-Abhängigkeiten: bekannte Klassen, die in Parametern,
+     * Rückgabetypen, lokalen Variablen oder mit "new" benutzt werden, aber kein Feld,
+     * keine Oberklasse und keine Schnittstelle sind.
+     */
+    static void abhaengigkeitenLesen(TypeDeclaration<?> t, KlassenModell k, Set<String> bekannt) {
+        Set<String> benutzt = new java.util.LinkedHashSet<>();
+        for (CallableDeclaration<?> c : t.findAll(CallableDeclaration.class)) {
+            if (c.getParentNode().orElse(null) != t) {
+                continue; // gehört zu einer inneren Klasse
+            }
+            c.getParameters().forEach(p -> typNamen(p.getType(), benutzt));
+            if (c instanceof MethodDeclaration md) {
+                typNamen(md.getType(), benutzt);
+            }
+            c.findAll(ObjectCreationExpr.class).forEach(o -> benutzt.add(o.getType().getNameAsString()));
+            c.findAll(com.github.javaparser.ast.body.VariableDeclarator.class)
+                    .forEach(v -> typNamen(v.getType(), benutzt));
+        }
+        Set<String> schonVerbunden = new HashSet<>();
+        k.getFelder().forEach(f -> {
+            if (f.zielKlasse() != null) schonVerbunden.add(f.zielKlasse());
+            schonVerbunden.add(Typen.rohTyp(f.typ()));
+        });
+        if (k.getOberklasse() != null) schonVerbunden.add(Typen.rohTyp(k.getOberklasse()));
+        k.getSchnittstellen().forEach(s -> schonVerbunden.add(Typen.rohTyp(s)));
+        for (String name : benutzt) {
+            if (bekannt.contains(name) && !name.equals(k.getName()) && !schonVerbunden.contains(name)) {
+                k.getAbhaengigkeiten().add(name);
+            }
+        }
+    }
+
+    /** Sammelt alle Klassennamen in einem Typ, z. B. Map<String, Kunde> ergibt String und Kunde. */
+    private static void typNamen(Type typ, Set<String> namen) {
+        typ.findAll(ClassOrInterfaceType.class).forEach(c -> namen.add(c.getNameAsString()));
+    }
+
+    /** NEU (Punkt 4): Treffer des Merk-Kommentars über dem Feld oder null. */
+    private static Matcher merkKommentar(FieldDeclaration f) {
+        Optional<Comment> c = f.getComment();
+        if (c.isEmpty()) {
+            return null;
+        }
+        Matcher m = MARKE.matcher(c.get().getContent());
+        return m.find() ? m : null;
     }
 
     /** Liest "// UML: Komposition" aus dem Kommentar über dem Feld. */

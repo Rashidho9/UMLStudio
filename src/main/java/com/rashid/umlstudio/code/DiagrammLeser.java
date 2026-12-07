@@ -248,19 +248,36 @@ public final class DiagrammLeser {
             case "aggregation" -> "Aggregation";
             default -> "Assoziation";
         };
-        if (VerbindungsDaten.zumZielNavigierbar(e)) {
+        boolean hin = VerbindungsDaten.zumZielNavigierbar(e);
+        boolean zurueck = VerbindungsDaten.zurQuelleNavigierbar(e);
+        if (hin) {
             feldHinzufuegen(quelle, ziel, VerbindungsDaten.multZiel(e),
-                    VerbindungsDaten.rolleZiel(e), art, hinweise);
+                    VerbindungsDaten.rolleZiel(e), art, zurueck ? null : VerbindungsDaten.multQuelle(e), hinweise);
         }
-        if (VerbindungsDaten.zurQuelleNavigierbar(e)) {
+        if (zurueck) {
             // Die Rückrichtung ist nie das "Ganze", daher immer Assoziation.
             feldHinzufuegen(ziel, quelle, VerbindungsDaten.multQuelle(e),
-                    VerbindungsDaten.rolleQuelle(e), "Assoziation", hinweise);
+                    VerbindungsDaten.rolleQuelle(e), "Assoziation", hin ? null : VerbindungsDaten.multZiel(e),
+                    hinweise);
         }
     }
 
     /** Legt das Feld für ein navigierbares Ende an. */
     private static void feldHinzufuegen(KlassenModell besitzer, KlassenModell ziel, String mult,
+            String rolle, String art, String gegen, List<String> hinweise) {
+        java.util.Set<String> namenVorher = new HashSet<>();
+        besitzer.getFelder().forEach(f -> { if (f.istBeziehung()) namenVorher.add(f.name()); });
+        feldAnlegen(besitzer, ziel, mult, rolle, art, hinweise);
+        // NEU (Punkt 4): Multiplizitäten merken, damit "1..*" im Code erhalten bleibt
+        for (KlassenModell.Feld f : besitzer.getFelder()) {
+            if (f.istBeziehung() && f.zielKlasse().equals(ziel.getName()) && !namenVorher.contains(f.name())) {
+                besitzer.setMult(f.name(), mult);
+                besitzer.setGegenMult(f.name(), gegen);
+            }
+        }
+    }
+
+    private static void feldAnlegen(KlassenModell besitzer, KlassenModell ziel, String mult,
             String rolle, String art, List<String> hinweise) {
         boolean viele = VerbindungsDaten.istViele(mult);
         boolean optional = mult != null && mult.trim().startsWith("0") && !viele;

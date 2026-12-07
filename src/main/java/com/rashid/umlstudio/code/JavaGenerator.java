@@ -213,7 +213,7 @@ public final class JavaGenerator {
         if (!k.getFelder().isEmpty()) {
             sb.append('\n');
             for (Feld f : k.getFelder()) {
-                sb.append(einruecken(feldCode(f, k.getArt()), 1));
+                sb.append(einruecken(feldCode(f, k.getArt(), k.mult(f.name()), k.gegenMult(f.name())), 1));
             }
             etwas = true;
         }
@@ -274,9 +274,28 @@ public final class JavaGenerator {
      * Import die Art später wieder erkennt.
      */
     public static String feldCode(Feld f, Art art) {
+        return feldCode(f, art, null, null);
+    }
+
+    /**
+     * NEU (Punkt 4): wie {@link #feldCode(Feld, Art)}, schreibt aber eine besondere
+     * Multiplizität (z. B. "1..*") und die andere Seite in den Merk-Kommentar,
+     * z. B. "// UML: Assoziation 1..* (andere Seite: *)".
+     */
+    public static String feldCode(Feld f, Art art, String mult, String gegen) {
         StringBuilder sb = new StringBuilder();
-        if ("Komposition".equals(f.umlArt()) || "Aggregation".equals(f.umlArt())) {
-            sb.append("// UML: ").append(f.umlArt()).append('\n');
+        String besondere = besondereMult(f, mult);
+        boolean gegenDa = f.istBeziehung() && gegen != null && !gegen.isBlank();
+        if ("Komposition".equals(f.umlArt()) || "Aggregation".equals(f.umlArt())
+                || (f.istBeziehung() && (besondere != null || gegenDa))) {
+            sb.append("// UML: ").append(f.umlArt());
+            if (besondere != null) {
+                sb.append(' ').append(besondere);
+            }
+            if (gegenDa) {
+                sb.append(" (andere Seite: ").append(gegen.trim()).append(')');
+            }
+            sb.append('\n');
         }
         if (art == Art.SCHNITTSTELLE) {
             // In Schnittstellen sind Felder Konstanten und brauchen einen Wert.
@@ -301,6 +320,19 @@ public final class JavaGenerator {
         }
         sb.append(";\n");
         return sb.toString();
+    }
+
+    /** Multiplizität, wenn sie mehr sagt als der Java-Typ (z. B. "1..*" statt "*"), sonst null. */
+    static String besondereMult(Feld f, String mult) {
+        if (!f.istBeziehung() || mult == null || mult.isBlank()) {
+            return null;
+        }
+        String m = mult.replaceAll("\\s+", "");
+        String standard = f.viele() ? "*" : f.optional() ? "0..1" : "1";
+        if (m.equals(standard) || (f.viele() && m.equals("0..*"))) {
+            return null;
+        }
+        return m;
     }
 
     /** Code für eine Methode oder einen Konstruktor, ohne Einrückung, mit "\n" am Ende. */
@@ -403,6 +435,21 @@ public final class JavaGenerator {
         for (Methode m : pflichtMethoden(k, alle)) {
             s.add(m.signatur());
         }
+        // NEU (Punkt 4): Methoden der Oberklassen im Diagramm (auch nicht abstrakte)
+        Set<String> besucht = new LinkedHashSet<>();
+        KlassenModell ober = k.getOberklasse() == null ? null : alle.klasse(k.getOberklasse());
+        while (ober != null && besucht.add(ober.getName())) {
+            for (Methode m : ober.getMethoden()) {
+                if (!m.statisch() && !"-".equals(m.sichtbarkeit()) && !istKonstruktor(m, ober)) {
+                    s.add(m.signatur());
+                }
+            }
+            ober = ober.getOberklasse() == null ? null : alle.klasse(ober.getOberklasse());
+        }
+        // ... und die bekannten Methoden von Object
+        s.add("toString()");
+        s.add("equals(Object)");
+        s.add("hashCode()");
         return s;
     }
 

@@ -345,7 +345,7 @@ public final class CodeAbgleich {
             }
         }
         for (Feld f : fehlend) {
-            String code1 = JavaGenerator.feldCode(f, k.getArt());
+            String code1 = JavaGenerator.feldCode(f, k.getArt(), k.mult(f.name()), k.gegenMult(f.name()));
             plan.hinzufuegen.add(new Schritt(datei, name + ": Feld '" + f.name() + "' (" + f.typ() + ")"
                     + (f.istBeziehung() ? " aus Linie zu " + f.zielKlasse() : ""),
                     ein.feld(typ, code1), importe(cu, feldTypen(f, code1), paket, bekannte), null));

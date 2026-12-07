@@ -41,6 +41,12 @@ public final class KlassenModell {
     private final List<UmlZeilen.Methode> methoden = new ArrayList<>();
     private final List<String> enumWerte = new ArrayList<>();
     private String alterVollerName;
+    /** NEU (Punkt 4): Feldname -> Multiplizität wie im Diagramm, z. B. "1..*". */
+    private final java.util.Map<String, String> multiplizitaeten = new java.util.LinkedHashMap<>();
+    /** NEU (Punkt 4): Feldname -> Multiplizität der anderen Seite (nur bei einseitigen Linien). */
+    private final java.util.Map<String, String> gegenseite = new java.util.LinkedHashMap<>();
+    /** NEU (Punkt 4): benutzte Klassen («use»), z. B. aus Parametern oder new. */
+    private final java.util.Set<String> abhaengigkeiten = new java.util.LinkedHashSet<>();
 
     /**
      * @param knotenId ID des Diagrammelements (oder null beim Lesen aus Code)
@@ -85,6 +91,21 @@ public final class KlassenModell {
     public List<String> getEnumWerte() { return enumWerte; }
     /** Voller Name beim letzten Import/Erzeugen (zum Erkennen von Umbenennungen) oder null. */
     public String getAlterVollerName() { return alterVollerName; }
+    /** NEU (Punkt 4): Multiplizität eines Beziehungsfelds oder null. */
+    public String mult(String feldName) { return multiplizitaeten.get(feldName); }
+    public void setMult(String feldName, String mult) { setzeOderEntferne(multiplizitaeten, feldName, mult); }
+    /** NEU (Punkt 4): Multiplizität der anderen Seite oder null. */
+    public String gegenMult(String feldName) { return gegenseite.get(feldName); }
+    public void setGegenMult(String feldName, String mult) { setzeOderEntferne(gegenseite, feldName, mult); }
+    public java.util.Set<String> getAbhaengigkeiten() { return abhaengigkeiten; }
+
+    private static void setzeOderEntferne(java.util.Map<String, String> m, String k, String v) {
+        if (v == null || v.isBlank()) {
+            m.remove(k);
+        } else {
+            m.put(k, v.trim());
+        }
+    }
     public void setAlterVollerName(String alterVollerName) { this.alterVollerName = alterVollerName; }
 
     @Override
