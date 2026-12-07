@@ -67,6 +67,17 @@ public final class Hilfe {
             5. Speichern
                - Strg+S speichert als .umls. Alle 30 Sekunden gibt es eine
                  automatische Sicherung, die nach einem Absturz angeboten wird.
+               - Bis zu 5 ältere Stände (mindestens 5 Minuten auseinander):
+                 Datei → „Ältere Sicherung öffnen …“.
+
+            6. Übersicht
+               - Rechts oben zeigt die Übersichtskarte das ganze Diagramm.
+                 Der blaue Rahmen ist der sichtbare Teil. Klicken oder ziehen springt dorthin.
+
+            7. Java-Besonderheiten
+               - Generics im Namen: Box<T> oder Paar<K, V>.
+               - Aufzählungswerte auch mit Argumenten: ROT("#f00").
+               - Innere Klassen erscheinen beim Import als „Aussen.Innen“ (nur zur Ansicht).
             """;
 
     private Hilfe() {

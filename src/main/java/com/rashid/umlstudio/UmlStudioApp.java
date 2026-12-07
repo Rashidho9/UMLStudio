@@ -30,6 +30,8 @@ import com.rashid.umlstudio.view.DiagramView;
 import com.rashid.umlstudio.view.EigenschaftenPanel;
 import com.rashid.umlstudio.view.Hilfe;
 import com.rashid.umlstudio.view.TastenBelegung;
+import com.rashid.umlstudio.view.FehlerText;
+import com.rashid.umlstudio.view.MiniKartenAnsicht;
 import com.rashid.umlstudio.view.TastenBelegung.Befehl;
 import com.rashid.umlstudio.view.KontextMenuePlan;
 import com.rashid.umlstudio.view.KlassenSuche;
@@ -58,6 +60,7 @@ import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonBar;
 import javafx.scene.control.ButtonType;
+import javafx.scene.control.ChoiceDialog;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.Menu;
@@ -131,11 +134,33 @@ public class UmlStudioApp extends Application {
     private Path letzterCodeOrdner;
     /** NEU: Bildlauf der Zeichenfläche, für Zoom und Verschieben. */
     private ScrollPane diagrammScroll;
+    // NEU (Punkt 16): Übersichtskarte und Autosave-Fehlermeldung
+    private MiniKartenAnsicht miniKarte;
+    private double logischeBreite = 1100;
+    private double logischeHoehe = 750;
+    private boolean autosaveFehlerGemeldet;
+    private boolean fehlerDialogOffen;
     private Label zoomAnzeige;
 
     @Override
     public void start(Stage stage) {
         this.stage = stage;
+        // NEU (Punkt 16): unerwartete Fehler im Fenster melden, nicht nur in der Konsole
+        Thread.currentThread().setUncaughtExceptionHandler((thread, ex) -> {
+            ex.printStackTrace();
+            Platform.runLater(() -> {
+                if (fehlerDialogOffen) {
+                    return; // nicht viele Dialoge hintereinander öffnen
+                }
+                fehlerDialogOffen = true;
+                try {
+                    fehler("Unerwarteter Fehler",
+                            FehlerText.kurz(ex) + "\n\nTipp: Projekt speichern und UMLStudio neu starten.");
+                } finally {
+                    fehlerDialogOffen = false;
+                }
+            });
+        });
         wurzel.setTop(menue());
 
         // 1. Gibt es eine Sicherung vom letzten (abgestürzten) Lauf?
@@ -283,7 +308,7 @@ public class UmlStudioApp extends Application {
             e.consume();
             ansicht.zoomUmSzene(e.getSceneX(), e.getSceneY(), e.getDeltaY());
         });
-        ansicht.setAusschnitt(new DiagramView.BildAusschnitt() {
+        DiagramView.BildAusschnitt ausschnitt = new DiagramView.BildAusschnitt() {
             @Override
             public double fensterBreite() {
                 return Math.max(0, diagrammScroll.getViewportBounds().getWidth());
@@ -312,8 +337,18 @@ public class UmlStudioApp extends Application {
                 diagrammScroll.setVvalue(AnsichtZoom.scrollWert(y,
                         inhaltMass(false), fensterHoehe()));
             }
+        };
+        ansicht.setAusschnitt(ausschnitt);
+        // NEU (Punkt 16): Übersichtskarte (Minimap); Klick oder Ziehen verschiebt die Ansicht
+        miniKarte = new MiniKartenAnsicht();
+        miniKarte.setScrollZiel(ausschnitt::scrollSetzen);
+        diagrammScroll.hvalueProperty().addListener((o, a, b) -> miniKarteAktualisieren());
+        diagrammScroll.vvalueProperty().addListener((o, a, b) -> miniKarteAktualisieren());
+        diagrammScroll.viewportBoundsProperty().addListener((o, a, b) -> miniKarteAktualisieren());
+        ansicht.setNachZoom(() -> {
+            zoomAnzeige.setText(AnsichtZoom.prozentText(ansicht.getZoom()));
+            miniKarteAktualisieren();
         });
-        ansicht.setNachZoom(() -> zoomAnzeige.setText(AnsichtZoom.prozentText(ansicht.getZoom())));
         ansicht.setKontextAktion(this::kontextAktion); // NEU (Punkt 3)
         rasterAnwenden(); // NEU (Punkt 12): Einstellung gilt auch nach Diagrammwechsel
 
@@ -322,7 +357,11 @@ public class UmlStudioApp extends Application {
         arbeitsbereich.setLeft(palette);
         arbeitsbereich.setCenter(diagrammScroll);
         // NEU: rechts Element- und Verbindungseigenschaften untereinander, mit Bildlaufleiste
-        VBox rechts = new VBox(eigenschaften, verbindung);
+        Label uebersicht = new Label("Übersicht (klicken zum Springen)");
+        uebersicht.setPadding(new Insets(6, 8, 2, 8));
+        VBox karte = new VBox(uebersicht, miniKarte);
+        karte.setPadding(new Insets(0, 8, 6, 8));
+        VBox rechts = new VBox(karte, eigenschaften, verbindung);
         ScrollPane rechtsScroll = new ScrollPane(rechts);
         rechtsScroll.setFitToWidth(true);
         rechtsScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
@@ -436,8 +475,12 @@ public class UmlStudioApp extends Application {
         MenuItem beenden = new MenuItem("Beenden");
         beenden.setOnAction(e -> beenden());
 
+        // NEU (Punkt 16): ältere Autosave-Stände
+        MenuItem aeltere = new MenuItem("Ältere Sicherung öffnen …");
+        aeltere.setOnAction(e -> aeltereSicherungOeffnen());
+
         Menu datei = new Menu("Datei");
-        datei.getItems().addAll(neu, oeffnen, new SeparatorMenuItem(),
+        datei.getItems().addAll(neu, oeffnen, aeltere, new SeparatorMenuItem(),
                 speichern, speichernUnter, new SeparatorMenuItem(), beenden);
 
         // Neu in Schritt 10: Export
@@ -840,6 +883,20 @@ public class UmlStudioApp extends Application {
             hoehe = Math.max(hoehe, n.getY() + n.getH() + 80);
         }
         ansicht.setLogischeGroesse(breite, hoehe);
+        logischeBreite = breite;
+        logischeHoehe = hoehe;
+        miniKarteAktualisieren(); // NEU (Punkt 16)
+    }
+
+    /** NEU (Punkt 16): zeichnet die Übersichtskarte mit dem aktuellen Ausschnitt neu. */
+    private void miniKarteAktualisieren() {
+        if (miniKarte == null || ansicht == null || diagrammScroll == null || controller == null) {
+            return;
+        }
+        miniKarte.zeichnen(controller.getDiagram(), logischeBreite, logischeHoehe,
+                scrollPixel(true), scrollPixel(false),
+                diagrammScroll.getViewportBounds().getWidth(),
+                diagrammScroll.getViewportBounds().getHeight(), ansicht.getZoom());
     }
 
     private double inhaltMass(boolean waagerecht) {
@@ -1073,8 +1130,65 @@ public class UmlStudioApp extends Application {
         try {
             autosave.speichern(projekt);
             autosaveVersion = v;
+            autosaveFehlerGemeldet = false;
         } catch (ProjektDateiException ex) {
             System.err.println("Autosave fehlgeschlagen: " + ex.getMessage());
+            // NEU (Punkt 16): einmal als Dialog melden (nicht alle 30 Sekunden)
+            if (!autosaveFehlerGemeldet) {
+                autosaveFehlerGemeldet = true;
+                Alert a = new Alert(Alert.AlertType.WARNING,
+                        "Die automatische Sicherung hat nicht geklappt:\n" + ex.getMessage()
+                                + "\n\nBitte speichere dein Projekt selbst (Strg+S).");
+                if (stage != null && stage.isShowing()) {
+                    a.initOwner(stage);
+                }
+                a.setTitle(TITEL);
+                a.setHeaderText("Automatische Sicherung fehlgeschlagen");
+                a.show(); // show statt showAndWait: läuft in einer Animation
+            }
+            if (status != null) {
+                status.setText("Automatische Sicherung fehlgeschlagen – bitte selbst speichern.");
+            }
+        }
+    }
+
+    /** NEU (Punkt 16): einen älteren automatischen Stand auswählen und öffnen. */
+    private void aeltereSicherungOeffnen() {
+        java.util.List<Path> staende = autosave.staende();
+        if (staende.isEmpty()) {
+            info("Ältere Sicherung öffnen", "Es gibt noch keine automatische Sicherung.");
+            return;
+        }
+        java.time.format.DateTimeFormatter fmt =
+                java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm:ss");
+        java.util.Map<String, Path> nachText = new java.util.LinkedHashMap<>();
+        for (Path p : staende) {
+            String zeit;
+            try {
+                zeit = java.time.LocalDateTime.ofInstant(
+                        java.nio.file.Files.getLastModifiedTime(p).toInstant(),
+                        java.time.ZoneId.systemDefault()).format(fmt);
+            } catch (java.io.IOException ex) {
+                zeit = "?";
+            }
+            nachText.put(zeit + "  (" + p.getFileName() + ")", p);
+        }
+        ChoiceDialog<String> wahl = new ChoiceDialog<>(nachText.keySet().iterator().next(), nachText.keySet());
+        if (stage != null && stage.isShowing()) {
+            wahl.initOwner(stage);
+        }
+        wahl.setTitle(TITEL);
+        wahl.setHeaderText("Welchen automatischen Stand öffnen?");
+        wahl.setContentText("Stand:");
+        var gewaehlt = wahl.showAndWait();
+        if (gewaehlt.isEmpty() || !aenderungenKlaeren()) {
+            return;
+        }
+        try {
+            Project p = autosave.laden(nachText.get(gewaehlt.get()));
+            projektAnzeigen(p, null); // als neues, ungespeichertes Projekt
+        } catch (ProjektDateiException ex) {
+            fehler("Sicherung öffnen fehlgeschlagen", ex.getMessage());
         }
     }
 
