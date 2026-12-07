@@ -197,11 +197,15 @@ public class UmlStudioApp extends Application {
         ToggleButton verbinden = new ToggleButton("Verbinden");
         verbinden.setOnAction(e -> ansicht.setVerbindenModus(verbinden.isSelected()));
 
+        Button anordnenKnopf = new Button("Neu anordnen"); // NEU (Punkt 6)
+        anordnenKnopf.setTooltip(new Tooltip("Elemente automatisch anordnen (Strg+L), rückgängig mit Strg+Z"));
+        anordnenKnopf.setOnAction(e -> neuAnordnen());
+
         Button pruefen = new Button("Diagramm prüfen");
         pruefen.setOnAction(e -> PruefDialog.anzeigen(stage, controller.getDiagram()));
 
         HBox leiste = new HBox(10,
-                rueckgaengig, wiederholen, pruefen,
+                rueckgaengig, wiederholen, pruefen, anordnenKnopf,
                 new Label("Verbindungsart:"), art, verbinden,
                 new Label("Strg+Z / Strg+Y / Entf"));
         leiste.setPadding(new Insets(8));
@@ -371,8 +375,13 @@ public class UmlStudioApp extends Application {
         MenuItem einpassen = new MenuItem("Ganzes Diagramm einpassen");
         einpassen.setAccelerator(new KeyCodeCombination(KeyCode.DIGIT0, KeyCombination.SHORTCUT_DOWN));
         einpassen.setOnAction(e -> zoomEinpassen());
+        // NEU (Punkt 6): automatisch anordnen
+        MenuItem anordnen = new MenuItem("Neu anordnen");
+        anordnen.setAccelerator(new KeyCodeCombination(KeyCode.L, KeyCombination.SHORTCUT_DOWN));
+        anordnen.setOnAction(e -> neuAnordnen());
         Menu ansichtMenue = new Menu("Ansicht");
-        ansichtMenue.getItems().addAll(vergroessern, verkleinern, hundert, einpassen);
+        ansichtMenue.getItems().addAll(vergroessern, verkleinern, hundert, einpassen,
+                new SeparatorMenuItem(), anordnen);
 
         // NEU (UML-Code-Abgleich): Menü „Code“
         MenuItem erzeugen = new MenuItem("Java-Code erzeugen …");
@@ -407,6 +416,13 @@ public class UmlStudioApp extends Application {
         return new MenuBar(datei, bearbeiten, ansichtMenue, export, code, hilfe);
     }
 
+    /** NEU (Punkt 6): ordnet das Diagramm an (rückgängig mit Strg+Z) und passt es ein. */
+    private void neuAnordnen() {
+        if (controller.neuAnordnen()) {
+            zoomEinpassen();
+        }
+    }
+
     /** NEU (Punkt 3): Handbuch mit Tastenkürzeln. */
     private void hilfeZeigen() {
         CodeDialoge.bericht(stage, "Hilfe", "UMLStudio – Handbuch",
@@ -426,6 +442,7 @@ public class UmlStudioApp extends Application {
             case ABSTRAKT -> controller.getAusgewaehlt().ifPresent(
                     n -> controller.abstraktSetzen(n, !KlassenInhalt.istAbstrakt(n)));
             case EINPASSEN -> zoomEinpassen();
+            case NEU_ANORDNEN -> neuAnordnen();
             case HILFE -> hilfeZeigen();
             case TRENNER -> { }
         }

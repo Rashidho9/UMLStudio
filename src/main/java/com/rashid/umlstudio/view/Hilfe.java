@@ -24,6 +24,7 @@ public final class Hilfe {
             new Kuerzel("Strg + Mausrad", "Zoom um den Mauszeiger"),
             new Kuerzel("Strg++ / Strg+- / Strg+1 / Strg+0", "Vergrößern / Verkleinern / 100 % / Einpassen"),
             new Kuerzel("Leertaste + ziehen / mittlere Maustaste", "Ansicht verschieben"),
+            new Kuerzel("Strg+L", "Neu anordnen (automatisches Layout)"),
             new Kuerzel("Strg+E / Strg+Umschalt+E", "Export PNG / SVG"));
 
     public static final String WILLKOMMEN =

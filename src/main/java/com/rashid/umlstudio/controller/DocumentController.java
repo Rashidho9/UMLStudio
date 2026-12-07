@@ -534,6 +534,28 @@ public class DocumentController {
         }
     }
 
+    /**
+     * NEU (Punkt 6): ordnet alle Elemente automatisch an. Ein Undo-Schritt.
+     *
+     * @return true, wenn sich etwas bewegt hat
+     */
+    public boolean neuAnordnen() {
+        zugZuerstBeenden();
+        List<ElementStand> vorher = new ArrayList<>();
+        diagram.getNodes().forEach(n -> vorher.add(new ElementStand(n)));
+        com.rashid.umlstudio.model.AutoLayout.anordnen(diagram);
+        List<ElementStand> nachher = new ArrayList<>();
+        diagram.getNodes().forEach(n -> nachher.add(new ElementStand(n)));
+        if (vorher.equals(nachher)) {
+            return false;
+        }
+        stellenHer(vorher);
+        history.ausfuehren(new Command("Neu anordnen", () -> stellenHer(nachher), () -> stellenHer(vorher)));
+        version++;
+        benachrichtigen();
+        return true;
+    }
+
     // ------------------------------------------------------------ Ziehen mit der Maus
 
     /** Speichert den Ausgangszustand von Element und Nachkommen. */

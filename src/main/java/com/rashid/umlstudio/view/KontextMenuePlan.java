@@ -15,7 +15,7 @@ import com.rashid.umlstudio.model.catalog.NodeKind;
 public final class KontextMenuePlan {
 
     /** Was ein Eintrag auslöst. */
-    public enum Aktion { NEU_ELEMENT, LOESCHEN, ABSTRAKT, EINPASSEN, HILFE, TRENNER }
+    public enum Aktion { NEU_ELEMENT, LOESCHEN, ABSTRAKT, EINPASSEN, NEU_ANORDNEN, HILFE, TRENNER }
 
     /**
      * Ein Menüeintrag.
@@ -49,6 +49,7 @@ public final class KontextMenuePlan {
             }
             liste.add(new Eintrag("", Aktion.TRENNER, null));
             liste.add(new Eintrag("Ganzes Diagramm einpassen (Strg+0)", Aktion.EINPASSEN, null));
+            liste.add(new Eintrag("Neu anordnen (Strg+L)", Aktion.NEU_ANORDNEN, null));
         }
         liste.add(new Eintrag("", Aktion.TRENNER, null));
         liste.add(new Eintrag("Hilfe (F1)", Aktion.HILFE, null));

@@ -100,6 +100,7 @@ public final class DiagrammBauer {
             }
         }
         beziehungen(d, modellNachName, nachName);
+        com.rashid.umlstudio.model.AutoLayout.anordnen(d); // NEU (Punkt 6): Oberklassen oben
         return d;
     }
 
