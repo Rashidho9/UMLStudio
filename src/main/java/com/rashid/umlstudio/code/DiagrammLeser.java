@@ -259,6 +259,24 @@ public final class DiagrammLeser {
             String rolle, String art, List<String> hinweise) {
         boolean viele = VerbindungsDaten.istViele(mult);
         boolean optional = mult != null && mult.trim().startsWith("0") && !viele;
+
+        // NEU (Punkt 1): Steht dieselbe Beziehung schon als Attribut im Kasten
+        // (z. B. "- kunde: Kunde"), wird daraus EIN Feld statt "kunde" und "kunde2".
+        int doppelt = doppeltesAttribut(besitzer, ziel.getName(), rolle, viele);
+        if (doppelt >= 0) {
+            KlassenModell.Feld alt = besitzer.getFelder().get(doppelt);
+            boolean vieleAlt = Typen.istSammlung(alt.typ()) || alt.typ().trim().endsWith("[]");
+            String start = alt.startwert();
+            if (start == null && vieleAlt) {
+                start = Typen.sammlungStartwert(alt.typ());
+            }
+            besitzer.getFelder().set(doppelt, new KlassenModell.Feld(alt.sichtbarkeit(), alt.name(), alt.typ(),
+                    start, false, art, ziel.getName(), vieleAlt, optional));
+            hinweise.add(besitzer.getName() + ": Das Attribut '" + alt.name() + "' und die Linie zu '"
+                    + ziel.getName() + "' beschreiben dasselbe. Es wird nur EIN Feld erzeugt. "
+                    + "Tipp: Lösche das Attribut im Kasten, die Linie reicht.");
+            return;
+        }
         String name = rolle;
         if (name == null || name.isBlank()) {
             name = viele ? Typen.kleinAnfang(ziel.getName()) + "Liste" : Typen.kleinAnfang(ziel.getName());
@@ -276,5 +294,39 @@ public final class DiagrammLeser {
         String start = viele ? "new ArrayList<>()" : null;
         besitzer.getFelder().add(new KlassenModell.Feld("-", name, typ, start, false,
                 art, ziel.getName(), viele, optional));
+    }
+
+    /**
+     * NEU (Punkt 1): Sucht ein normales Attribut, das dieselbe Beziehung beschreibt.
+     * Mit Rolle zählt nur ein Attribut mit genau diesem Namen; ohne Rolle eines,
+     * dessen Typ die Zielklasse ist (bei "viele" auch List/Set/Array davon).
+     *
+     * @return Position in der Feldliste oder -1
+     */
+    static int doppeltesAttribut(KlassenModell besitzer, String zielName, String rolle, boolean viele) {
+        List<KlassenModell.Feld> felder = besitzer.getFelder();
+        for (int i = 0; i < felder.size(); i++) {
+            KlassenModell.Feld f = felder.get(i);
+            if (f.istBeziehung() || f.statisch()) {
+                continue;
+            }
+            boolean namePasst = rolle == null || rolle.isBlank() || rolle.trim().equals(f.name());
+            if (namePasst && typBeschreibt(f.typ(), zielName)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /** true, wenn der Typ die Klasse selbst oder eine Sammlung/ein Array davon ist. */
+    static boolean typBeschreibt(String typ, String zielName) {
+        if (typ == null) {
+            return false;
+        }
+        String t = Typen.normalisieren(typ);
+        if (t.equals(zielName) || t.equals(zielName + "[]") || t.equals("Optional<" + zielName + ">")) {
+            return true;
+        }
+        return Typen.istSammlung(t) && t.endsWith("<" + zielName + ">");
     }
 }

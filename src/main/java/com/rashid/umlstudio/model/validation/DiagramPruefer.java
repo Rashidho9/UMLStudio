@@ -12,6 +12,7 @@ import java.util.Set;
 import com.rashid.umlstudio.model.Diagram;
 import com.rashid.umlstudio.model.Edge;
 import com.rashid.umlstudio.model.Node;
+import com.rashid.umlstudio.model.VerbindungsDaten;
 import com.rashid.umlstudio.model.catalog.Catalog;
 import com.rashid.umlstudio.model.catalog.DiagramType;
 import com.rashid.umlstudio.model.catalog.NodeKind;
@@ -52,6 +53,7 @@ public final class DiagramPruefer {
         Map<String, Node> elemente = sammleElemente(diagram.getNodes(), funde);
         pruefeElemente(elemente, typ, funde);
         pruefeKanten(diagram.getEdges(), elemente, typ, funde);
+        pruefeDoppelteBeziehungen(diagram, elemente, funde); // NEU (Punkt 1)
         return List.copyOf(funde);
     }
 
@@ -219,6 +221,62 @@ public final class DiagramPruefer {
                     || !elemente.containsKey(k.getTargetId())) {
                 funde.add(meldung("KANTE_ZIEL_FEHLT", id,
                         "Das Ziel der Verbindung fehlt oder ist unbekannt."));
+            }
+        }
+    }
+
+    /**
+     * NEU (Punkt 1): meldet, wenn eine Linie und ein Attribut im Kasten dieselbe
+     * Beziehung beschreiben, z. B. Linie Rechnung → Kunde und "- kunde: Kunde".
+     */
+    private static void pruefeDoppelteBeziehungen(Diagram d, Map<String, Node> elemente,
+            List<Pruefmeldung> funde) {
+        if (d.getEdges() == null) {
+            return;
+        }
+        for (Edge k : d.getEdges()) {
+            if (k == null || !VerbindungsDaten.istBeziehung(k.getKind())) {
+                continue;
+            }
+            Node quelle = elemente.get(k.getSourceId());
+            Node ziel = elemente.get(k.getTargetId());
+            if (quelle == null || ziel == null) {
+                continue;
+            }
+            if (VerbindungsDaten.zumZielNavigierbar(k)) {
+                doppeltMelden(quelle, ziel, k, funde);
+            }
+            if (VerbindungsDaten.zurQuelleNavigierbar(k)) {
+                doppeltMelden(ziel, quelle, k, funde);
+            }
+        }
+    }
+
+    private static void doppeltMelden(Node besitzer, Node ziel, Edge k, List<Pruefmeldung> funde) {
+        if (!KlassenInhalt.unterstuetzt(besitzer) || ziel.getName() == null) {
+            return;
+        }
+        String zielName = ziel.getName().trim();
+        for (String zeile : KlassenInhalt.attribute(besitzer)) {
+            int dp = zeile.indexOf(':');
+            if (dp < 0) {
+                continue;
+            }
+            String typ = zeile.substring(dp + 1);
+            int gleich = typ.indexOf('=');
+            if (gleich >= 0) {
+                typ = typ.substring(0, gleich);
+            }
+            typ = typ.replaceAll("\\s+", "");
+            boolean passt = typ.equals(zielName) || typ.equals(zielName + "[]")
+                    || typ.matches("(List|Set|Collection|ArrayList|LinkedList|HashSet|LinkedHashSet|TreeSet"
+                            + "|Optional)<" + java.util.regex.Pattern.quote(zielName) + ">");
+            if (passt) {
+                funde.add(meldung("BEZIEHUNG_DOPPELT", k.getId(),
+                        "Die Linie von '" + besitzer.getName() + "' zu '" + zielName
+                                + "' und das Attribut '" + zeile.trim() + "' beschreiben dasselbe. "
+                                + "Lösche das Attribut im Kasten, die Linie reicht."));
+                return;
             }
         }
     }
