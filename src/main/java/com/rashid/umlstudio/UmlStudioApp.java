@@ -19,6 +19,7 @@ import com.rashid.umlstudio.model.KlassenInhalt;
 import com.rashid.umlstudio.model.KlassenLayout;
 import com.rashid.umlstudio.model.Node;
 import com.rashid.umlstudio.model.Project;
+import com.rashid.umlstudio.model.Raster;
 import com.rashid.umlstudio.model.catalog.Catalog;
 import com.rashid.umlstudio.persistence.Autosave;
 import com.rashid.umlstudio.persistence.ProjectStore;
@@ -111,6 +112,9 @@ public class UmlStudioApp extends Application {
     private final Zwischenablage ablage = new Zwischenablage();
     /** NEU (Punkt 9): Suchfeld, Statuszeile und Stand der Suche. */
     private javafx.scene.control.TextField suchfeld;
+    /** NEU (Punkt 12): Raster-Schalter im Menü Ansicht. */
+    private javafx.scene.control.CheckMenuItem rasterZeigen;
+    private javafx.scene.control.CheckMenuItem rasterEinrasten;
     private Label status;
     private String letzteSuche;
     private int suchIndex = -1;
@@ -307,6 +311,7 @@ public class UmlStudioApp extends Application {
         });
         ansicht.setNachZoom(() -> zoomAnzeige.setText(AnsichtZoom.prozentText(ansicht.getZoom())));
         ansicht.setKontextAktion(this::kontextAktion); // NEU (Punkt 3)
+        rasterAnwenden(); // NEU (Punkt 12): Einstellung gilt auch nach Diagrammwechsel
 
         BorderPane arbeitsbereich = new BorderPane();
         arbeitsbereich.setTop(leiste);
@@ -499,9 +504,17 @@ public class UmlStudioApp extends Application {
         MenuItem anordnen = new MenuItem("Neu anordnen");
         anordnen.setAccelerator(new KeyCodeCombination(KeyCode.L, KeyCombination.SHORTCUT_DOWN));
         anordnen.setOnAction(e -> neuAnordnen());
+        // NEU (Punkt 12): Raster anzeigen und Einrasten
+        rasterZeigen = new javafx.scene.control.CheckMenuItem("Raster anzeigen");
+        rasterZeigen.setAccelerator(new KeyCodeCombination(KeyCode.G, KeyCombination.SHORTCUT_DOWN));
+        rasterZeigen.setOnAction(e -> rasterAnwenden());
+        rasterEinrasten = new javafx.scene.control.CheckMenuItem("Am Raster einrasten");
+        rasterEinrasten.setAccelerator(new KeyCodeCombination(KeyCode.G,
+                KeyCombination.SHORTCUT_DOWN, KeyCombination.SHIFT_DOWN));
+        rasterEinrasten.setOnAction(e -> rasterAnwenden());
         Menu ansichtMenue = new Menu("Ansicht");
         ansichtMenue.getItems().addAll(vergroessern, verkleinern, hundert, einpassen,
-                new SeparatorMenuItem(), anordnen);
+                new SeparatorMenuItem(), anordnen, new SeparatorMenuItem(), rasterZeigen, rasterEinrasten);
 
         // NEU (UML-Code-Abgleich): Menü „Code“
         MenuItem erzeugen = new MenuItem("Java-Code erzeugen …");
@@ -560,6 +573,15 @@ public class UmlStudioApp extends Application {
         if (sitzung.wechseln(Math.floorMod(sitzung.getAktuell() + richtung, anzahl))) {
             arbeitsbereichAufbauen();
         }
+    }
+
+    /** NEU (Punkt 12): überträgt die Raster-Einstellung auf Ansicht und Controller. */
+    private void rasterAnwenden() {
+        if (ansicht == null || rasterZeigen == null) {
+            return;
+        }
+        ansicht.setRasterAnzeige(rasterZeigen.isSelected() ? Raster.STANDARD : 0);
+        controller.setRaster(rasterEinrasten.isSelected() ? Raster.STANDARD : 0);
     }
 
     // ------------------------------------------------------------ NEU (Punkt 9): Suche

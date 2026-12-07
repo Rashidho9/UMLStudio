@@ -41,6 +41,8 @@ public class DocumentController {
     private List<Node> zugElemente = List.of();
     /** NEU (Punkt 8): true = Größe ändern statt verschieben. */
     private boolean zugGroesse;
+    /** NEU (Punkt 12): Rasterabstand zum Einrasten, 0 = aus. */
+    private double raster;
     /** NEU (Punkt 8): weitere ausgewählte Elemente neben dem Haupt-Element. */
     private final java.util.LinkedHashSet<String> weitereIds = new java.util.LinkedHashSet<>();
 
@@ -419,9 +421,20 @@ public class DocumentController {
         benachrichtigen();
     }
 
+    /** NEU (Punkt 12): Einrasten am Raster (abstand 0 = aus). */
+    public void setRaster(double abstand) {
+        this.raster = Math.max(0, abstand);
+    }
+
+    public double getRaster() {
+        return raster;
+    }
+
     /** Fügt ein Element hinzu; Redo verwendet dasselbe Objekt mit derselben ID. */
     public Node elementHinzufuegen(String nodeKindId, String name, double x, double y) {
         zugZuerstBeenden();
+        x = com.rashid.umlstudio.model.Raster.einrasten(x, raster); // NEU (Punkt 12)
+        y = com.rashid.umlstudio.model.Raster.einrasten(y, raster);
         Node neu = Catalog.neuesElement(diagram.getType(), nodeKindId, name, x, y);
         Command befehl = new Command("Element hinzufügen",
                 () -> {
@@ -897,6 +910,13 @@ public class DocumentController {
             return;
         }
         stellenHer(zugStart);
+        if (raster > 0) {
+            // NEU (Punkt 12): Ecke (verschieben) bzw. rechte untere Kante (Größe) einrasten
+            double bx = zugGroesse ? zugElement.getX() + zugElement.getW() : zugElement.getX();
+            double by = zugGroesse ? zugElement.getY() + zugElement.getH() : zugElement.getY();
+            dx = com.rashid.umlstudio.model.Raster.verschiebung(bx, dx, raster);
+            dy = com.rashid.umlstudio.model.Raster.verschiebung(by, dy, raster);
+        }
         if (zugGroesse) {
             // NEU (Punkt 8): nicht kleiner als der Inhalt
             double w = Math.max(com.rashid.umlstudio.model.KlassenLayout.mindestBreite(zugElement),

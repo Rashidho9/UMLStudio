@@ -100,6 +100,8 @@ public class DiagramView extends Pane {
     /** NEU (Punkt 8): Auswahlrahmen mit der Maus auf freier Fläche. */
     private boolean rahmenAktiv;
     private boolean rahmenDazu;
+    /** NEU (Punkt 12): Rasterabstand zum Anzeigen, 0 = unsichtbar. */
+    private double rasterAnzeige;
     /** NEU (Punkt 8): Größe des Anfassers unten rechts in Bildschirm-Pixeln. */
     private static final double ANFASSER = 9;
 
@@ -280,6 +282,12 @@ public class DiagramView extends Pane {
         double mx = (n.getX() + n.getW() / 2) * zoom;
         double my = (n.getY() + n.getH() / 2) * zoom;
         ausschnitt.scrollSetzen(mx - ausschnitt.fensterBreite() / 2, my - ausschnitt.fensterHoehe() / 2);
+    }
+
+    /** NEU (Punkt 12): Raster zeigen (abstand > 0) oder ausblenden (0). */
+    public void setRasterAnzeige(double abstand) {
+        this.rasterAnzeige = Math.max(0, abstand);
+        zeichnen();
     }
 
     /** Bestimmt die Art neu erstellter Verbindungen. */
@@ -530,6 +538,17 @@ public class DiagramView extends Pane {
 
         g.save();
         g.scale(zoom, zoom);
+        if (rasterAnzeige > 0 && rasterAnzeige * zoom >= 4) {
+            // NEU (Punkt 12): helle Rasterlinien, nur auf dem Bildschirm
+            g.setStroke(Color.web("#e6ecf2"));
+            g.setLineWidth(1 / zoom);
+            for (double rx = 0; rx <= logischeBreite; rx += rasterAnzeige) {
+                g.strokeLine(rx, 0, rx, logischeHoehe);
+            }
+            for (double ry = 0; ry <= logischeHoehe; ry += rasterAnzeige) {
+                g.strokeLine(0, ry, logischeBreite, ry);
+            }
+        }
         inhaltZeichnen(g);
         if (diagram.getNodes().isEmpty()) {
             // NEU (Punkt 3): Hinweis auf leerer Fläche (nur Bildschirm, nicht im Export)
