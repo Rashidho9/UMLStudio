@@ -8,8 +8,15 @@ ein Diagramm machen und beides sicher abgleichen.
 
 ## Screenshots
 
-> Platzhalter: Hier kommen später echte Bildschirmfotos hin (zum Beispiel
-> `docs/hauptfenster.png`, `docs/code-abgleich.png`). Es sind noch keine Bilder vorhanden.
+Hauptfenster (1366 × 768) mit Werkzeugleiste, Palette links, Eigenschaften rechts und Statuszeile:
+
+![Hauptfenster](docs/hauptfenster.png)
+
+Einführung beim ersten Start (lässt sich abschalten):
+
+![Startkarte mit Einführung](docs/startkarte.png)
+
+Die Bilder wurden automatisch aus dem Programm erzeugt (JavaFX-Schnappschuss).
 
 ## Funktionen
 
@@ -49,6 +56,28 @@ ein Diagramm machen und beides sicher abgleichen.
 
 Im Programm: **F1** (Handbuch) und Menü **Hilfe → Tastenkürzel**.
 
+### Bedienung (Oberfläche)
+- **Menüs** oben: Datei, Bearbeiten, Ansicht, Diagramm, Code, Hilfe. Mit der Tastatur:
+  **Alt + unterstrichener Buchstabe** (z. B. Alt+D für Datei). Export steht unter **Datei → Exportieren**.
+- **Werkzeugleiste**: nur das Wichtigste – Neu, Öffnen, Speichern, Rückgängig, Wiederholen,
+  Verkleinern, Vergrößern, Einpassen, Neu anordnen, Prüfen, Hilfe. Fährt man mit der Maus darüber,
+  erscheint der Name mit Tastenkürzel. Ist das Fenster zu schmal, liegen die übrigen Knöpfe hinter **»**.
+  Rechts: Auswahl des Diagramms und das Suchfeld.
+- **Palette links** (wie bei draw.io): *Auswählen*; Elemente Klasse, abstrakte Klasse, Interface, Enum,
+  Record, Paket, Notiz; Linien Assoziation, Vererbung, Realisierung, Aggregation, Komposition,
+  Abhängigkeit, Notiz-Linie – jeweils mit Symbol und Text. Ein Klick auf ein Element setzt es in die Mitte
+  der Ansicht, danach steht der Cursor rechts im Namensfeld.
+- **Rechts**: *Übersicht* (Minimap) und *Eigenschaften* – für ein Element Name, Art/Stereotyp,
+  Attribute und Methoden; für eine Linie Typ, Multiplizitäten, Rollen und Richtung.
+  **Enter** oder „Übernehmen“ speichert.
+- **Statuszeile unten**: ein Tipp für den nächsten Schritt (z. B. beim Linienwerkzeug), Anzahl der
+  Elemente und Linien, Zoomstufe. Nach Speichern oder Export steht hier eine kurze Bestätigung.
+- **Leeres Diagramm**: eine Startkarte mit *Neue Klasse*, *Beispiel öffnen* (Webshop-Beispiel),
+  *Java-Code importieren* und *Hilfe*. Beim ersten Start gibt es eine Einführung in 4 Schritten;
+  das Häkchen „Einführung beim Start zeigen“ schaltet sie ab. Wieder öffnen: **Hilfe → Einführung zeigen**.
+- **Ansicht → Dunkles Design**: dunkle Leisten und Seiten; die Zeichenfläche bleibt hell.
+  Die Einstellungen stehen in `<Benutzerordner>/.umlstudio/einstellungen.properties`.
+
 ### Elemente anlegen und bearbeiten
 1. Element in der Palette links wählen oder **Rechtsklick auf die Fläche** → neues Element hier.
 2. Element anklicken → rechts im Bereich „Eigenschaften“ Name, Attribute und Methoden eintragen
@@ -61,8 +90,9 @@ Im Programm: **F1** (Handbuch) und Menü **Hilfe → Tastenkürzel**.
    (Löschen, Kopieren, Duplizieren, Ausrichten, Abstrakt, Neu anordnen …).
 
 ### Verbindungen
-1. Verbindungsart oben wählen, dann **Umschalttaste + ziehen** vom Start zum Ziel
-   (oder den Knopf „Verbinden“ einschalten).
+1. Links unter **Linien** die Art wählen (z. B. Vererbung) und von der Startklasse zur Zielklasse ziehen.
+   Das Linienwerkzeug bleibt an, bis du **Esc** drückst oder **Auswählen** klickst.
+   Schneller: **Umschalttaste + ziehen** (nimmt die zuletzt gewählte Art, sonst Assoziation).
 2. Linie anklicken → rechts im Bereich „Verbindung“ Multiplizität und Rolle am Start und am Ziel
    eintragen und die Richtung wählen. Mit „Übernehmen“ speichern (geht mit Undo zurück).
    - Multiplizität `*` oder `1..*` am Ziel bedeutet: im Code wird daraus eine Liste (`List<Ziel>`).
@@ -124,6 +154,8 @@ und nicht den Export als PNG oder SVG (der bleibt immer bei 100 %).
 | Taste | Wirkung |
 |-------|---------|
 | F1 | Hilfe (Handbuch) |
+| Alt + Buchstabe | Menü öffnen (z. B. Alt+D = Datei) |
+| Esc | Linienwerkzeug beenden / Einführung schließen / Auswahl aufheben |
 | Strg+N / Strg+O | Neu / Öffnen |
 | Strg+S / Strg+Umschalt+S | Speichern / Speichern unter |
 | Strg+Z / Strg+Y (oder Strg+Umschalt+Z) | Rückgängig / Wiederholen |
@@ -133,7 +165,7 @@ und nicht den Export als PNG oder SVG (der bleibt immer bei 100 %).
 | Strg+C / Strg+X / Strg+V | Kopieren / Ausschneiden / Einfügen |
 | Strg+D | Duplizieren |
 | Strg+F, dann Enter / F3 | Klasse suchen / nächster Treffer |
-| Umschalt + ziehen | Verbindung zeichnen |
+| Umschalt + ziehen | Linie zeichnen |
 | Rechtsklick | Kontextmenü |
 | Strg+Mausrad | Zoom um den Mauszeiger |
 | Strg++ / Strg+− / Strg+1 / Strg+0 | Vergrößern / Verkleinern / 100 % / Einpassen |
@@ -184,6 +216,9 @@ Danach wurde mit KI-Unterstützung weitergebaut, und zwar zum großen Teil von d
   automatisches Anordnen, mehrere Diagramme, Mehrfachauswahl, Suche, Raster, Maven Wrapper,
   GitHub Actions, jpackage, Lizenz, Aufteilung von Klassen, Generics und innere Klassen,
   Übersichtskarte und mehrere Autosave-Stände),
+- die neue Oberfläche („Oberfläche 1A“: Werkzeugleiste mit Symbolen und Überlauf, Palette mit
+  Linienwerkzeugen, Seitenleiste, Statuszeile, Startkarte mit Einführung, Webshop-Beispiel,
+  CSS-Design mit dunkler Variante) – sie wurde zum großen Teil von der KI überarbeitet,
 - die zugehörigen Tests und diese README.
 
 Ziel ist, diesen Code Schritt für Schritt selbst zu verstehen und erklären zu können.
