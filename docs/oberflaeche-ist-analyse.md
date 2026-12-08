@@ -52,3 +52,14 @@ sobald es angezeigt wird.
 - Keine Rückmeldung nach dem Speichern oder Exportieren.
 - Leeres Diagramm: nur ein grauer Satz, keine Startkarte.
 - Keine Alt-Buchstaben (Mnemonics) in den Menüs.
+
+## Ergebnis nach dem Umbau (Messung am 08.12.2026)
+
+Gleiche Messung (JavaFX-Schnappschuss, Suche nach gekürzten Beschriftungen) bei 960 × 540, 1024 × 700,
+1280 × 720, 1366 × 768 und 1920 × 1080, jeweils hell, dunkel, mit Einführung und mit leerem Diagramm:
+
+- Werkzeugleiste: alle 11 Knöpfe sichtbar, nichts abgeschnitten (auch bei 960 px).
+- Palette, Seitenleiste, Startkarte und Menüs: nichts abgeschnitten.
+- Einzige Kürzung: der lange Tipp in der Statuszeile bei 960 px. Das ist gewollt; der volle Text steht im Tooltip.
+- 960 × 540 entspricht einem Full-HD-Bildschirm mit 200 % Skalierung, 1280 × 720 mit 150 %.
+  Die Skalierung selbst wurde nur über diese logischen Größen nachgestellt, nicht an einem echten Bildschirm.
