@@ -39,6 +39,7 @@ public class EigenschaftenPanel extends VBox {
     private final CheckBox abstrakt = new CheckBox("Abstrakte Klasse");
 
     private final Label fehler = new Label();
+    private final Label artText = new Label();
     private final Button uebernehmen = new Button("Übernehmen");
 
     private Node aktuell;
@@ -53,20 +54,34 @@ public class EigenschaftenPanel extends VBox {
 
         setSpacing(8);
         setPadding(new Insets(10));
-        setPrefWidth(260);
-
-        Label titel = new Label("Eigenschaften");
-        titel.setStyle("-fx-font-weight: bold;");
+        // GEÄNDERT (Oberfläche 1A): Titel steht im Klappbereich rechts; Art und Stereotyp oben
+        artText.getStyleClass().add("feld-hinweis");
+        artText.setWrapText(true);
+        artText.setMinHeight(USE_PREF_SIZE);
 
         GridPane gitter = new GridPane();
         gitter.setHgap(6);
         gitter.setVgap(6);
+        // Beschriftungen nie abkürzen, Felder bekommen den Rest
+        javafx.scene.layout.ColumnConstraints c0 = new javafx.scene.layout.ColumnConstraints();
+        c0.setMinWidth(USE_PREF_SIZE);
+        javafx.scene.layout.ColumnConstraints c1 = new javafx.scene.layout.ColumnConstraints();
+        c1.setHgrow(javafx.scene.layout.Priority.ALWAYS);
+        c1.setFillWidth(true);
+        gitter.getColumnConstraints().addAll(c0, c1, c0, c1);
 
-        zeile(gitter, 0, "Name", nameFeld);
-        zeile(gitter, 1, "X", xFeld);
-        zeile(gitter, 2, "Y", yFeld);
-        zeile(gitter, 3, "Breite", breiteFeld);
-        zeile(gitter, 4, "Höhe", hoeheFeld);
+        gitter.add(new Label("Name:"), 0, 0);
+        nameFeld.setPromptText("z. B. Kunde");
+        gitter.add(nameFeld, 1, 0, 3, 1);
+        klein(gitter, 1, 0, "X:", xFeld);
+        klein(gitter, 1, 2, "Y:", yFeld);
+        klein(gitter, 2, 0, "Breite:", breiteFeld);
+        klein(gitter, 2, 2, "Höhe:", hoeheFeld);
+        // Enter in einem Feld übernimmt sofort (kein Extra-Klick nötig)
+        for (TextField t : new TextField[] { nameFeld, xFeld, yFeld, breiteFeld, hoeheFeld }) {
+            t.setOnAction(e -> uebernehmen());
+        }
+        Label titel = artText;
 
         textbereich(attributFeld, "- name: String");
         textbereich(methodenFeld, "+ getName(): String");
@@ -75,25 +90,56 @@ public class EigenschaftenPanel extends VBox {
         fehler.setWrapText(true);
 
         uebernehmen.setMaxWidth(Double.MAX_VALUE);
-        uebernehmen.setOnAction(e -> uebernehmen());
+        uebernehmen.setMinWidth(USE_PREF_SIZE);
+        uebernehmen.getStyleClass().add("haupt-knopf");
+        uebernehmen.setTooltip(new javafx.scene.control.Tooltip(
+                "Änderungen übernehmen (Enter in einem Feld; rückgängig mit Strg+Z)"));
 
         abstrakt.setOnAction(e -> controller.abstraktSetzen(aktuell, abstrakt.isSelected()));
 
+        uebernehmen.setOnAction(e -> uebernehmen());
+        Label attrTitel = new Label("Attribute – eine Zeile pro Eintrag");
+        Label methTitel = new Label("Methoden – eine Zeile pro Eintrag");
+        Label beispiel = new Label("Beispiel: - name: String   + bezahlen(betrag: double): boolean");
+        beispiel.getStyleClass().add("feld-hinweis");
+        beispiel.setWrapText(true);
+        beispiel.setMinHeight(USE_PREF_SIZE);
+        for (Label l : new Label[] { attrTitel, methTitel }) {
+            l.setWrapText(true);
+            l.setMinHeight(USE_PREF_SIZE);
+        }
         getChildren().addAll(titel, gitter, abstrakt,
-                new Label("Attribute (eine Zeile pro Eintrag):"), attributFeld,
-                new Label("Methoden (eine Zeile pro Eintrag):"), methodenFeld,
+                attrTitel, attributFeld,
+                methTitel, methodenFeld, beispiel,
                 uebernehmen, fehler);
 
         // Zu Beginn ist noch kein Element ausgewählt.
         anzeigen(null);
     }
 
-    /** Fügt eine Beschriftung und das zugehörige Eingabefeld hinzu. */
-    private static void zeile(GridPane gitter, int zeile,
-            String text, TextField feld) {
-        gitter.add(new Label(text + ":"), 0, zeile);
-        feld.setPrefColumnCount(10);
-        gitter.add(feld, 1, zeile);
+    /** Kleines Zahlenfeld mit Beschriftung (zwei pro Zeile). */
+    private static void klein(GridPane gitter, int zeile, int spalte, String text, TextField feld) {
+        gitter.add(new Label(text), spalte, zeile);
+        feld.setPrefColumnCount(4);
+        gitter.add(feld, spalte + 1, zeile);
+    }
+
+    /** NEU (Oberfläche 1A): Art des Elements, z. B. "Art: Schnittstelle «interface»". */
+    static String artBeschreibung(Node n) {
+        if (n == null) {
+            return "Kein Element ausgewählt. Klicke ein Element an, um es hier zu bearbeiten.";
+        }
+        String art = switch (n.getKind()) {
+            case "class" -> KlassenInhalt.istAbstrakt(n) ? "Abstrakte Klasse" : "Klasse";
+            case "interface" -> "Schnittstelle (interface)";
+            case "enum" -> "Aufzählung (enum)";
+            case "record" -> "Record";
+            case "package" -> "Paket (package)";
+            case "note" -> "Notiz";
+            default -> n.getKind();
+        };
+        String st = com.rashid.umlstudio.model.KlassenLayout.stereotypVon(n);
+        return "Art: " + art + (st == null || st.isBlank() ? "" : "   Stereotyp: " + st);
     }
 
     /** NEU Schritt 11: richtet einen mehrzeiligen Eingabebereich ein. */
@@ -110,6 +156,16 @@ public class EigenschaftenPanel extends VBox {
      *
      * @param n ausgewähltes Element oder null
      */
+    /** NEU (Oberfläche 1A): setzt den Cursor ins Namensfeld, z. B. nach dem Einfügen. */
+    public void nameBearbeiten() {
+        if (aktuell != null) {
+            javafx.application.Platform.runLater(() -> {
+                nameFeld.requestFocus();
+                nameFeld.selectAll();
+            });
+        }
+    }
+
     public void anzeigen(Node n) {
         aktuell = n;
         boolean an = n != null;
@@ -150,6 +206,7 @@ public class EigenschaftenPanel extends VBox {
         }
 
         fehler.setText("");
+        artText.setText(artBeschreibung(n));
     }
 
     /** Übergibt die Eingaben zur Prüfung und Bearbeitung an den Controller. */

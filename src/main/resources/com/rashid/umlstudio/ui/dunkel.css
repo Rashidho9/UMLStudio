@@ -1,0 +1,24 @@
+/* UMLStudio – dunkles Design (nur Rahmen und Leisten; die Zeichenfläche bleibt hell wie Papier). */
+.root {
+    -uml-akzent: #64b5f6;
+    -uml-akzent-hell: #1f3a52;
+    -uml-flaeche: #1e2227;
+    -uml-panel: #262b31;
+    -uml-rand: #3a4048;
+    -uml-text: #e6e9ed;
+    -uml-text-leise: #a3adb8;
+    -uml-hover: #313840;
+    -fx-base: #30363d;
+    -fx-background: -uml-flaeche;
+    -fx-control-inner-background: #1b1f24;
+    -fx-text-base-color: -uml-text;
+    -fx-text-background-color: -uml-text;
+}
+.zeichen-scroll, .zeichen-scroll > .viewport {
+    -fx-background-color: #15181c;
+}
+.haupt-knopf {
+    -fx-text-fill: #10161c;
+}.text-input {
+    -fx-prompt-text-fill: #7d8894;
+}

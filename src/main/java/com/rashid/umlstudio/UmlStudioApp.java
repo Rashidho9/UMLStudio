@@ -38,6 +38,15 @@ import com.rashid.umlstudio.view.KlassenSuche;
 import com.rashid.umlstudio.view.Palette;
 import com.rashid.umlstudio.view.PruefDialog;
 import com.rashid.umlstudio.view.VerbindungPanel;
+import com.rashid.umlstudio.view.ui.LeistenPlan;
+import com.rashid.umlstudio.view.ui.PalettenPlan;
+import com.rashid.umlstudio.view.ui.Startkarte;
+import com.rashid.umlstudio.view.ui.StatusLeiste;
+import com.rashid.umlstudio.view.ui.StatusTexte;
+import com.rashid.umlstudio.view.ui.Symbol;
+import com.rashid.umlstudio.view.ui.SymbolGrafik;
+import com.rashid.umlstudio.view.ui.Werkzeugleiste;
+import com.rashid.umlstudio.persistence.Einstellungen;
 import com.rashid.umlstudio.code.CodeAbgleich;
 import com.rashid.umlstudio.code.CodeLeser;
 import com.rashid.umlstudio.code.DiagrammBauer;
@@ -122,7 +131,19 @@ public class UmlStudioApp extends Application {
     /** NEU (Punkt 12): Raster-Schalter im Menü Ansicht. */
     private javafx.scene.control.CheckMenuItem rasterZeigen;
     private javafx.scene.control.CheckMenuItem rasterEinrasten;
-    private Label status;
+    private StatusLeiste statusLeiste; // GEÄNDERT (Oberfläche 1A): statt einfachem Label
+    private MenuBar menueLeiste;
+    private Werkzeugleiste werkzeugleiste;
+    private Palette palette;
+    private EigenschaftenPanel eigenschaftenPanel;
+    private String linienWerkzeug; // null = Auswählen
+    private javafx.scene.layout.StackPane zeichenStapel;
+    private Startkarte startkarte;
+    private int kartenZustand = -1; // 0 = keine, 1 = Startkarte, 2 = Einführung
+    private boolean einfuehrungOffen;
+    private Scene szene;
+    private final Einstellungen einstellungen = Einstellungen.standard();
+    private static final String BEISPIEL = "/com/rashid/umlstudio/beispiele/webshop.umls";
     private String letzteSuche;
     private int suchIndex = -1;
     private DiagramView ansicht;
@@ -140,7 +161,7 @@ public class UmlStudioApp extends Application {
     private double logischeHoehe = 750;
     private boolean autosaveFehlerGemeldet;
     private boolean fehlerDialogOffen;
-    private Label zoomAnzeige;
+
 
     @Override
     public void start(Stage stage) {
@@ -161,7 +182,9 @@ public class UmlStudioApp extends Application {
                 }
             });
         });
-        wurzel.setTop(menue());
+        menueLeiste = menue();
+        wurzel.setTop(menueLeiste);
+        einfuehrungOffen = einstellungen.einfuehrungZeigen(); // NEU (Oberfläche 1A): Ersteinführung
 
         // 1. Gibt es eine Sicherung vom letzten (abgestürzten) Lauf?
         boolean wiederhergestellt = false;
@@ -189,7 +212,10 @@ public class UmlStudioApp extends Application {
         }
 
         // 2. Fenster aufbauen
-        Scene szene = new Scene(wurzel, 1250, 750);
+        szene = new Scene(wurzel, 1250, 750);
+        designAnwenden(Einstellungen.DESIGN_DUNKEL.equals(einstellungen.design())); // NEU (Oberfläche 1A): CSS-Stylesheet
+        stage.setMinWidth(900);
+        stage.setMinHeight(520);
         szene.addEventFilter(KeyEvent.KEY_PRESSED, this::tastenkuerzel);
         szene.addEventFilter(KeyEvent.KEY_RELEASED, this::tasteLosgelassen);
         stage.setScene(szene);
@@ -202,6 +228,7 @@ public class UmlStudioApp extends Application {
         });
         stage.show();
         ansicht.zeichnen();
+        Platform.runLater(() -> ansicht.requestFocus()); // NEU (Oberfläche 1A): Fokus auf die Zeichenfläche
 
         // 3. Autosave-Timer starten
         autosaveTimer = new Timeline(new KeyFrame(
@@ -230,7 +257,11 @@ public class UmlStudioApp extends Application {
         titelAktualisieren();
     }
 
-    /** NEU (Punkt 7): baut den Arbeitsbereich für das aktuelle Diagramm der Sitzung auf. */
+    /**
+     * NEU (Punkt 7): baut den Arbeitsbereich für das aktuelle Diagramm der Sitzung auf.
+     * GEÄNDERT (Oberfläche 1A): schlanke Werkzeugleiste mit Symbolen und Überlauf „»“,
+     * Werkzeugpalette links, Klappbereiche rechts, Statuszeile und Startkarte.
+     */
     private void arbeitsbereichAufbauen() {
         controller = sitzung.controller();
 
@@ -240,25 +271,15 @@ public class UmlStudioApp extends Application {
         ansichtGroesseAnpassen(controller.getDiagram()); // NEU: große Importe bleiben erreichbar
         EigenschaftenPanel eigenschaften = new EigenschaftenPanel(controller);
         VerbindungPanel verbindung = new VerbindungPanel(controller); // NEU
-        Palette palette = new Palette(controller);
-
-        Button rueckgaengig = new Button("Rückgängig");
-        Button wiederholen = new Button("Wiederholen");
-        rueckgaengig.setOnAction(e -> controller.rueckgaengig());
-        wiederholen.setOnAction(e -> controller.wiederholen());
-
-        ComboBox<String> art = new ComboBox<>();
-        art.getItems().addAll(VERBINDUNGEN);
-        art.setValue("association");
-        art.setOnAction(e -> ansicht.setVerbindungsart(art.getValue()));
-
-        ToggleButton verbinden = new ToggleButton("Verbinden");
-        verbinden.setOnAction(e -> ansicht.setVerbindenModus(verbinden.isSelected()));
+        eigenschaftenPanel = eigenschaften;
+        palette = new Palette(this::paletteElement, this::linienWerkzeugSetzen);
 
         // NEU (Punkt 9): Suchfeld (Strg+F), Enter springt zum nächsten Treffer
         suchfeld = new javafx.scene.control.TextField();
         suchfeld.setPromptText("Klasse suchen (Strg+F)");
-        suchfeld.setPrefColumnCount(14);
+        suchfeld.setPrefColumnCount(12);
+        suchfeld.setAccessibleText("Klasse suchen");
+        suchfeld.setTooltip(new Tooltip("Klasse, Attribut oder Methode suchen – Enter oder F3 = nächster Treffer"));
         suchfeld.setOnAction(e -> suchen(suchfeld.getText()));
         suchfeld.setOnKeyPressed(e -> {
             if (e.getCode() == KeyCode.ESCAPE) {
@@ -266,38 +287,30 @@ public class UmlStudioApp extends Application {
             }
         });
 
-        Button anordnenKnopf = new Button("Neu anordnen"); // NEU (Punkt 6)
-        anordnenKnopf.setTooltip(new Tooltip("Elemente automatisch anordnen (Strg+L), rückgängig mit Strg+Z"));
-        anordnenKnopf.setOnAction(e -> neuAnordnen());
-
-        Button pruefen = new Button("Diagramm prüfen");
-        pruefen.setOnAction(e -> PruefDialog.anzeigen(stage, controller.getDiagram()));
-
-        HBox leiste = new HBox(10,
-                new Label("Diagramm:"), diagrammAuswahl(), // NEU (Punkt 7)
-                rueckgaengig, wiederholen, pruefen, anordnenKnopf, suchfeld,
-                new Label("Verbindungsart:"), art, verbinden,
-                new Label("Strg+Z / Strg+Y / Entf"));
-        leiste.setPadding(new Insets(8));
-
-        Button zoomPlus = new Button("+");
-        zoomPlus.setTooltip(new Tooltip("Vergrößern (Strg++)"));
-        zoomPlus.setOnAction(e -> zoomVergroessern());
-        Button zoomMinus = new Button("−");
-        zoomMinus.setTooltip(new Tooltip("Verkleinern (Strg+−)"));
-        zoomMinus.setOnAction(e -> zoomVerkleinern());
-        Button zoomHundert = new Button("100 %");
-        zoomHundert.setTooltip(new Tooltip("Normale Größe (Strg+1)"));
-        zoomHundert.setOnAction(e -> zoomHundert());
-        Button zoomEinpassen = new Button("Einpassen");
-        zoomEinpassen.setTooltip(new Tooltip("Ganzes Diagramm einpassen (Strg+0)"));
-        zoomEinpassen.setOnAction(e -> zoomEinpassen());
-        zoomAnzeige = new Label(AnsichtZoom.prozentText(ansicht.getZoom()));
-        zoomAnzeige.setMinWidth(50);
-        leiste.getChildren().addAll(zoomPlus, zoomMinus, zoomHundert, zoomEinpassen, zoomAnzeige,
-                new Label("Strg+Mausrad: Zoom, Leertaste oder mittlere Maustaste: Verschieben"));
+        // GEÄNDERT (Oberfläche 1A): nur die häufigsten Aktionen, als Symbol mit Tooltip
+        java.util.Map<String, Runnable> aktionen = new java.util.HashMap<>();
+        aktionen.put(LeistenPlan.NEU, this::neu);
+        aktionen.put(LeistenPlan.OEFFNEN, this::oeffnen);
+        aktionen.put(LeistenPlan.SPEICHERN, this::speichern);
+        aktionen.put(LeistenPlan.RUECKGAENGIG, () -> controller.rueckgaengig());
+        aktionen.put(LeistenPlan.WIEDERHOLEN, () -> controller.wiederholen());
+        aktionen.put(LeistenPlan.ZOOM_MINUS, this::zoomVerkleinern);
+        aktionen.put(LeistenPlan.ZOOM_PLUS, this::zoomVergroessern);
+        aktionen.put(LeistenPlan.EINPASSEN, this::zoomEinpassen);
+        aktionen.put(LeistenPlan.ANORDNEN, this::neuAnordnen);
+        aktionen.put(LeistenPlan.PRUEFEN, () -> PruefDialog.anzeigen(stage, controller.getDiagram()));
+        aktionen.put(LeistenPlan.HILFE, this::hilfeZeigen);
+        Label diagrammText = new Label("Diagramm:");
+        diagrammText.getStyleClass().add("leisten-text");
+        ComboBox<String> auswahl = diagrammAuswahl(); // NEU (Punkt 7)
+        auswahl.setPrefWidth(170);
+        diagrammText.setLabelFor(auswahl);
+        HBox suche = new HBox(6, SymbolGrafik.erzeugen(Symbol.SUCHEN, 16), suchfeld);
+        suche.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+        werkzeugleiste = new Werkzeugleiste(aktionen, diagrammText, auswahl, suche);
 
         diagrammScroll = new ScrollPane(ansicht);
+        diagrammScroll.getStyleClass().add("zeichen-scroll");
         diagrammScroll.setFitToWidth(false);
         diagrammScroll.setFitToHeight(false);
         diagrammScroll.setPannable(false);
@@ -346,55 +359,249 @@ public class UmlStudioApp extends Application {
         diagrammScroll.vvalueProperty().addListener((o, a, b) -> miniKarteAktualisieren());
         diagrammScroll.viewportBoundsProperty().addListener((o, a, b) -> miniKarteAktualisieren());
         ansicht.setNachZoom(() -> {
-            zoomAnzeige.setText(AnsichtZoom.prozentText(ansicht.getZoom()));
+            statusAktualisieren();
             miniKarteAktualisieren();
         });
         ansicht.setKontextAktion(this::kontextAktion); // NEU (Punkt 3)
         rasterAnwenden(); // NEU (Punkt 12): Einstellung gilt auch nach Diagrammwechsel
+        linienWerkzeugSetzen(linienWerkzeug); // Werkzeug bleibt beim Diagrammwechsel erhalten
+        palette.setLinienWerkzeug(linienWerkzeug);
 
-        BorderPane arbeitsbereich = new BorderPane();
-        arbeitsbereich.setTop(leiste);
-        arbeitsbereich.setLeft(palette);
-        arbeitsbereich.setCenter(diagrammScroll);
-        // NEU: rechts Element- und Verbindungseigenschaften untereinander, mit Bildlaufleiste
-        Label uebersicht = new Label("Übersicht (klicken zum Springen)");
-        uebersicht.setPadding(new Insets(6, 8, 2, 8));
-        VBox karte = new VBox(uebersicht, miniKarte);
-        karte.setPadding(new Insets(0, 8, 6, 8));
-        VBox rechts = new VBox(karte, eigenschaften, verbindung);
+        // Mitte: Zeichenfläche, darüber bei Bedarf die Startkarte
+        zeichenStapel = new javafx.scene.layout.StackPane(diagrammScroll);
+        kartenZustand = -1;
+
+        // Links: Palette (mit Bildlauf, falls das Fenster sehr niedrig ist)
+        ScrollPane paletteScroll = new ScrollPane(palette);
+        paletteScroll.setFitToWidth(true);
+        paletteScroll.setFitToHeight(true);
+        paletteScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        paletteScroll.setMinWidth(javafx.scene.layout.Region.USE_PREF_SIZE);
+        paletteScroll.getStyleClass().add("seitenleiste");
+
+        // Rechts: Übersicht und Eigenschaften als Klappbereiche
+        javafx.scene.control.TitledPane uebersicht = new javafx.scene.control.TitledPane(
+                "Übersicht", new VBox(miniKarte));
+        uebersicht.setTooltip(new Tooltip("Ganzes Diagramm; blauer Rahmen = sichtbarer Teil. Klicken springt dorthin."));
+        VBox eigenschaftenInhalt = new VBox(eigenschaften, verbindung);
+        javafx.scene.control.TitledPane eigenschaftenBereich = new javafx.scene.control.TitledPane(
+                "Eigenschaften", eigenschaftenInhalt);
+        VBox rechts = new VBox(uebersicht, eigenschaftenBereich);
         ScrollPane rechtsScroll = new ScrollPane(rechts);
         rechtsScroll.setFitToWidth(true);
         rechtsScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
-        rechtsScroll.setPrefWidth(285);
+        rechtsScroll.setPrefWidth(300);
+        rechtsScroll.setMinWidth(300);
+        rechtsScroll.getStyleClass().add("seitenleiste");
+
+        BorderPane arbeitsbereich = new BorderPane();
+        arbeitsbereich.setLeft(paletteScroll);
+        arbeitsbereich.setCenter(zeichenStapel);
         arbeitsbereich.setRight(rechtsScroll);
 
         // Alle Ansichten werden zentral nach einer Änderung aktualisiert.
+        Runnable panelsZeigen = () -> {
+            boolean linie = controller.getAusgewaehlteVerbindung().isPresent();
+            eigenschaften.setVisible(!linie);
+            eigenschaften.setManaged(!linie);
+            eigenschaftenBereich.setText(linie ? "Eigenschaften der Linie" : "Eigenschaften des Elements");
+        };
         controller.setNachAenderung(() -> {
             ansichtGroesseAnpassen(controller.getDiagram());
             ansicht.aktualisieren();
             eigenschaften.anzeigen(controller.getAusgewaehlt().orElse(null));
             verbindung.anzeigen(controller.getAusgewaehlteVerbindung().orElse(null)); // NEU
-            rueckgaengig.setDisable(!controller.kannRueckgaengig());
-            wiederholen.setDisable(!controller.kannWiederholen());
+            panelsZeigen.run();
+            leisteAktualisieren();
             loeschenAktualisieren(); // NEU Schritt 12
             titelAktualisieren();
+            statusAktualisieren();
+            startkarteAktualisieren();
         });
-        rueckgaengig.setDisable(true);
-        wiederholen.setDisable(true);
+        panelsZeigen.run();
         loeschenAktualisieren(); // NEU Schritt 12
 
+        wurzel.setTop(new VBox(menueLeiste, werkzeugleiste));
         wurzel.setCenter(arbeitsbereich);
-        // NEU (Punkt 3): Statuszeile mit Willkommens-Hinweis
-        status = new Label(Hilfe.WILLKOMMEN);
-        status.setPadding(new Insets(3, 8, 3, 8));
-        wurzel.setBottom(status);
+        if (statusLeiste == null) {
+            statusLeiste = new StatusLeiste();
+        }
+        wurzel.setBottom(statusLeiste);
 
-        rueckgaengig.setDisable(!controller.kannRueckgaengig());
-        wiederholen.setDisable(!controller.kannWiederholen());
+        leisteAktualisieren();
         titelAktualisieren();
+        statusAktualisieren();
+        startkarteAktualisieren();
         ansicht.zeichnen();
     }
 
+    // ------------------------------------------------------------ NEU (Oberfläche 1A)
+
+    /** Rückgängig/Wiederholen in der Leiste sperren, wenn es nichts gibt. */
+    private void leisteAktualisieren() {
+        if (werkzeugleiste != null && controller != null) {
+            werkzeugleiste.sperren(LeistenPlan.RUECKGAENGIG, !controller.kannRueckgaengig());
+            werkzeugleiste.sperren(LeistenPlan.WIEDERHOLEN, !controller.kannWiederholen());
+        }
+    }
+
+    /** Fügt ein Element aus der Palette in die Mitte des sichtbaren Bereichs ein. */
+    private void paletteElement(PalettenPlan.Eintrag e) {
+        double zoom = ansicht.getZoom();
+        double breite = diagrammScroll.getViewportBounds().getWidth();
+        double hoehe = diagrammScroll.getViewportBounds().getHeight();
+        int versatz = (controller.getDiagram().getNodes().size() % 6) * 24;
+        double x = Math.max(20, (scrollPixel(true) + breite / 2) / zoom - 80 + versatz);
+        double y = Math.max(20, (scrollPixel(false) + hoehe / 2) / zoom - 50 + versatz);
+        String name = e.text().replace(" ", "");
+        Node neu = controller.elementHinzufuegen(e.art(), name, x, y);
+        if (e.abstrakt()) {
+            controller.abstraktSetzen(neu, true);
+        }
+        statusMelden(e.text() + " eingefügt – rechts den Namen eintragen und Enter drücken.", false);
+        if (eigenschaftenPanel != null) {
+            eigenschaftenPanel.nameBearbeiten();
+        }
+    }
+
+    /** Linienwerkzeug wählen (z. B. "generalization") oder mit null zurück zum Auswählen. */
+    private void linienWerkzeugSetzen(String art) {
+        linienWerkzeug = art;
+        if (ansicht != null) {
+            ansicht.setVerbindungsart(art != null ? art : "association");
+            ansicht.setVerbindenModus(art != null);
+        }
+        statusAktualisieren();
+    }
+
+    /** Esc: Linienwerkzeug beenden, Einführung schließen oder Auswahl aufheben. */
+    private boolean abbrechen() {
+        if (linienWerkzeug != null) {
+            linienWerkzeugSetzen(null);
+            palette.setLinienWerkzeug(null);
+            statusMelden("Linienwerkzeug beendet.", false);
+            return true;
+        }
+        if (einfuehrungOffen) {
+            einfuehrungSchliessen();
+            return true;
+        }
+        if (controller.getAusgewaehlt().isPresent() || controller.getAusgewaehlteVerbindung().isPresent()) {
+            controller.auswaehlen(null);
+            return true;
+        }
+        return false;
+    }
+
+    /** Tipp, Zähler und Zoom in der Statuszeile. */
+    private void statusAktualisieren() {
+        if (statusLeiste == null || controller == null || ansicht == null) {
+            return;
+        }
+        Diagram d = controller.getDiagram();
+        int auswahl = controller.getMehrfachauswahl().size();
+        String name = controller.getAusgewaehlt().map(Node::getName).orElse(null);
+        boolean linie = controller.getAusgewaehlteVerbindung().isPresent();
+        statusLeiste.setTipp(StatusTexte.tipp(new StatusTexte.Lage(d.getNodes().isEmpty(), linienWerkzeug,
+                auswahl, name, linie)));
+        statusLeiste.setZaehler(StatusTexte.zaehler(d.getNodes().size(), d.getEdges().size()));
+        statusLeiste.setZoom(AnsichtZoom.prozentText(ansicht.getZoom()));
+    }
+
+    /** Kurze Rückmeldung in der Statuszeile (z. B. nach dem Speichern). */
+    private void statusMelden(String text, boolean fehler) {
+        if (statusLeiste != null) {
+            statusLeiste.melden(text, fehler);
+        }
+    }
+
+    /** Zeigt die Startkarte im leeren Diagramm bzw. die Ersteinführung. */
+    private void startkarteAktualisieren() {
+        if (zeichenStapel == null || controller == null) {
+            return;
+        }
+        boolean leer = controller.getDiagram().getNodes().isEmpty();
+        int zustandNeu = einfuehrungOffen ? 2 : (leer ? 1 : 0);
+        if (zustandNeu == kartenZustand) {
+            return;
+        }
+        kartenZustand = zustandNeu;
+        zeichenStapel.getChildren().removeIf(n -> n != diagrammScroll);
+        startkarte = null;
+        if (zustandNeu == 0) {
+            return;
+        }
+        Startkarte.Aktionen a = new Startkarte.Aktionen(
+                () -> {
+                    einfuehrungOffen = false;
+                    paletteElement(PalettenPlan.ELEMENTE.get(0));
+                    startkarteAktualisieren();
+                },
+                this::beispielOeffnen,
+                this::codeImportieren,
+                this::hilfeZeigen);
+        startkarte = zustandNeu == 2
+                ? new Startkarte(a, true, einstellungen.einfuehrungZeigen(), this::einfuehrungSchliessen)
+                : new Startkarte(a, false, false, null);
+        zeichenStapel.getChildren().add(startkarte);
+        javafx.scene.layout.StackPane.setAlignment(startkarte, javafx.geometry.Pos.CENTER);
+    }
+
+    /** Schließt die Ersteinführung und merkt sich den Schalter „beim Start zeigen“. */
+    private void einfuehrungSchliessen() {
+        if (startkarte != null && kartenZustand == 2) {
+            einstellungen.setEinfuehrungZeigen(startkarte.getEinfuehrungZeigen().isSelected());
+        }
+        einfuehrungOffen = false;
+        startkarteAktualisieren();
+        if (ansicht != null) {
+            ansicht.requestFocus();
+        }
+    }
+
+    /** Ersteinführung wieder anzeigen (Menü Hilfe). */
+    private void einfuehrungZeigen() {
+        einfuehrungOffen = true;
+        startkarteAktualisieren();
+    }
+
+    /** Öffnet das mitgelieferte Webshop-Beispiel als neues, ungespeichertes Projekt. */
+    private void beispielOeffnen() {
+        if (!aenderungenKlaeren()) {
+            return;
+        }
+        try (var in = UmlStudioApp.class.getResourceAsStream(BEISPIEL)) {
+            if (in == null) {
+                fehler("Beispiel fehlt", "Das Beispiel wurde im Programm nicht gefunden.");
+                return;
+            }
+            Project p = ProjectStore.laden(new java.io.InputStreamReader(in, java.nio.charset.StandardCharsets.UTF_8),
+                    "webshop.umls");
+            einfuehrungOffen = false;
+            projektAnzeigen(p, null);
+            autosave.loeschen();
+            statusMelden("Beispiel „Webshop“ geöffnet. Speichern mit Strg+S legt eine eigene Datei an.", false);
+            Platform.runLater(this::zoomEinpassen);
+        } catch (IOException | ProjektDateiException ex) {
+            fehler("Beispiel öffnen fehlgeschlagen", FehlerText.kurz(ex));
+        }
+    }
+
+    /** Helles oder dunkles Design anwenden. */
+    private void designAnwenden(boolean dunkel) {
+        if (szene == null) {
+            return;
+        }
+        szene.getStylesheets().setAll(stil("umlstudio.css"));
+        if (dunkel) {
+            szene.getStylesheets().add(stil("dunkel.css"));
+        }
+    }
+
+    private static String stil(String datei) {
+        var url = UmlStudioApp.class.getResource("ui/" + datei);
+        return url == null ? "" : url.toExternalForm();
+    }
     /** NEU (Punkt 7): Auswahl des Diagramms in der Werkzeugleiste. */
     private ComboBox<String> diagrammAuswahl() {
         ComboBox<String> wahl = new ComboBox<>();
@@ -455,66 +662,71 @@ public class UmlStudioApp extends Application {
 
     /** Datei- und Export-Menü mit Tastenkürzeln. */
     private MenuBar menue() {
-        MenuItem neu = new MenuItem("Neu");
+        MenuItem neu = new MenuItem("_Neu");
         neu.setAccelerator(new KeyCodeCombination(KeyCode.N, KeyCombination.SHORTCUT_DOWN));
         neu.setOnAction(e -> neu());
 
-        MenuItem oeffnen = new MenuItem("Öffnen …");
+        MenuItem oeffnen = new MenuItem("Ö_ffnen …");
         oeffnen.setAccelerator(new KeyCodeCombination(KeyCode.O, KeyCombination.SHORTCUT_DOWN));
         oeffnen.setOnAction(e -> oeffnen());
 
-        MenuItem speichern = new MenuItem("Speichern");
+        MenuItem speichern = new MenuItem("_Speichern");
         speichern.setAccelerator(new KeyCodeCombination(KeyCode.S, KeyCombination.SHORTCUT_DOWN));
         speichern.setOnAction(e -> speichern());
 
-        MenuItem speichernUnter = new MenuItem("Speichern unter …");
+        MenuItem speichernUnter = new MenuItem("Speichern _unter …");
         speichernUnter.setAccelerator(new KeyCodeCombination(KeyCode.S,
                 KeyCombination.SHORTCUT_DOWN, KeyCombination.SHIFT_DOWN));
         speichernUnter.setOnAction(e -> speichernUnter());
 
-        MenuItem beenden = new MenuItem("Beenden");
+        MenuItem beenden = new MenuItem("_Beenden");
         beenden.setOnAction(e -> beenden());
 
         // NEU (Punkt 16): ältere Autosave-Stände
-        MenuItem aeltere = new MenuItem("Ältere Sicherung öffnen …");
+        MenuItem aeltere = new MenuItem("Ä_ltere Sicherung öffnen …");
         aeltere.setOnAction(e -> aeltereSicherungOeffnen());
 
-        Menu datei = new Menu("Datei");
-        datei.getItems().addAll(neu, oeffnen, aeltere, new SeparatorMenuItem(),
-                speichern, speichernUnter, new SeparatorMenuItem(), beenden);
 
         // Neu in Schritt 10: Export
-        MenuItem png = new MenuItem("Als PNG exportieren …");
+        MenuItem png = new MenuItem("Als _PNG-Bild …");
         png.setAccelerator(new KeyCodeCombination(KeyCode.E, KeyCombination.SHORTCUT_DOWN));
         png.setOnAction(e -> exportPng());
 
-        MenuItem svg = new MenuItem("Als SVG exportieren …");
+        MenuItem svg = new MenuItem("Als S_VG-Grafik …");
         svg.setAccelerator(new KeyCodeCombination(KeyCode.E,
                 KeyCombination.SHORTCUT_DOWN, KeyCombination.SHIFT_DOWN));
         svg.setOnAction(e -> exportSvg());
 
-        Menu export = new Menu("Export");
+        Menu export = new Menu("_Exportieren");
         export.getItems().addAll(png, svg);
 
+        // NEU (Oberfläche 1A): mitgeliefertes Beispiel
+        MenuItem beispiel = new MenuItem("Beisp_iel öffnen (Webshop)");
+        beispiel.setOnAction(e -> beispielOeffnen());
+
+        Menu datei = new Menu("_Datei");
+        datei.getItems().addAll(neu, oeffnen, beispiel, aeltere, new SeparatorMenuItem(),
+                speichern, speichernUnter, new SeparatorMenuItem(), export, new SeparatorMenuItem(), beenden);
+
         // NEU Schritt 12: Bearbeiten → Löschen mit der Entf-Taste
-        loeschenEintrag = new MenuItem("Löschen");
+        loeschenEintrag = new MenuItem("_Löschen");
         loeschenEintrag.setAccelerator(new KeyCodeCombination(KeyCode.DELETE));
         loeschenEintrag.setOnAction(e -> loeschen());
         loeschenEintrag.setDisable(true);
 
         // NEU (Punkt 8): Kopieren/Einfügen und Ausrichten. Die Tasten laufen über
         // tastenkuerzel(), damit Strg+C/V in Textfeldern normal funktioniert.
-        MenuItem ausschneiden = new MenuItem("Ausschneiden (Strg+X)");
+        MenuItem ausschneiden = new MenuItem("Aus_schneiden (Strg+X)");
         ausschneiden.setOnAction(e -> ausschneiden());
-        MenuItem kopieren = new MenuItem("Kopieren (Strg+C)");
+        MenuItem kopieren = new MenuItem("_Kopieren (Strg+C)");
         kopieren.setOnAction(e -> kopieren());
-        MenuItem einfuegen = new MenuItem("Einfügen (Strg+V)");
+        MenuItem einfuegen = new MenuItem("_Einfügen (Strg+V)");
         einfuegen.setOnAction(e -> einfuegen(Double.NaN, Double.NaN));
-        MenuItem duplizieren = new MenuItem("Duplizieren (Strg+D)");
+        MenuItem duplizieren = new MenuItem("_Duplizieren (Strg+D)");
         duplizieren.setOnAction(e -> duplizieren());
-        MenuItem alles = new MenuItem("Alles auswählen (Strg+A)");
+        MenuItem alles = new MenuItem("_Alles auswählen (Strg+A)");
         alles.setOnAction(e -> controller.alleAuswaehlen());
-        Menu ausrichten = new Menu("Ausrichten (ab 2 Elementen)");
+        Menu ausrichten = new Menu("Aus_richten (ab 2 Elementen)");
         for (DocumentController.Ausrichtung art : DocumentController.Ausrichtung.values()) {
             MenuItem item = new MenuItem(switch (art) {
                 case LINKS -> "Links";
@@ -530,89 +742,110 @@ public class UmlStudioApp extends Application {
             ausrichten.getItems().add(item);
         }
 
-        Menu bearbeiten = new Menu("Bearbeiten");
-        bearbeiten.getItems().addAll(ausschneiden, kopieren, einfuegen, duplizieren, new SeparatorMenuItem(),
+        // NEU (Oberfläche 1A): Rückgängig/Wiederholen auch im Menü (Tasten laufen über tastenkuerzel())
+        MenuItem rueck = new MenuItem("_Rückgängig (Strg+Z)");
+        rueck.setOnAction(e -> controller.rueckgaengig());
+        MenuItem wieder = new MenuItem("_Wiederholen (Strg+Y)");
+        wieder.setOnAction(e -> controller.wiederholen());
+        Menu bearbeiten = new Menu("_Bearbeiten");
+        bearbeiten.getItems().addAll(rueck, wieder, new SeparatorMenuItem(), ausschneiden, kopieren, einfuegen, duplizieren, new SeparatorMenuItem(),
                 alles, ausrichten, new SeparatorMenuItem(), loeschenEintrag);
-        bearbeiten.setOnShowing(e -> loeschenAktualisieren());
+        bearbeiten.setOnShowing(e -> {
+            loeschenAktualisieren();
+            rueck.setDisable(!controller.kannRueckgaengig());
+            wieder.setDisable(!controller.kannWiederholen());
+        });
 
-        MenuItem vergroessern = new MenuItem("Vergrößern");
+        MenuItem vergroessern = new MenuItem("_Vergrößern");
         vergroessern.setAccelerator(new KeyCodeCombination(KeyCode.PLUS, KeyCombination.SHORTCUT_DOWN));
         vergroessern.setOnAction(e -> zoomVergroessern());
-        MenuItem verkleinern = new MenuItem("Verkleinern");
+        MenuItem verkleinern = new MenuItem("Ver_kleinern");
         verkleinern.setAccelerator(new KeyCodeCombination(KeyCode.MINUS, KeyCombination.SHORTCUT_DOWN));
         verkleinern.setOnAction(e -> zoomVerkleinern());
-        MenuItem hundert = new MenuItem("100 %");
+        MenuItem hundert = new MenuItem("_100 %");
         hundert.setAccelerator(new KeyCodeCombination(KeyCode.DIGIT1, KeyCombination.SHORTCUT_DOWN));
         hundert.setOnAction(e -> zoomHundert());
-        MenuItem einpassen = new MenuItem("Ganzes Diagramm einpassen");
+        MenuItem einpassen = new MenuItem("Ganzes Diagramm _einpassen");
         einpassen.setAccelerator(new KeyCodeCombination(KeyCode.DIGIT0, KeyCombination.SHORTCUT_DOWN));
         einpassen.setOnAction(e -> zoomEinpassen());
         // NEU (Punkt 6): automatisch anordnen
-        MenuItem anordnen = new MenuItem("Neu anordnen");
+        MenuItem anordnen = new MenuItem("Neu a_nordnen");
         anordnen.setAccelerator(new KeyCodeCombination(KeyCode.L, KeyCombination.SHORTCUT_DOWN));
         anordnen.setOnAction(e -> neuAnordnen());
         // NEU (Punkt 12): Raster anzeigen und Einrasten
-        rasterZeigen = new javafx.scene.control.CheckMenuItem("Raster anzeigen");
+        rasterZeigen = new javafx.scene.control.CheckMenuItem("_Raster anzeigen");
         rasterZeigen.setAccelerator(new KeyCodeCombination(KeyCode.G, KeyCombination.SHORTCUT_DOWN));
         rasterZeigen.setOnAction(e -> rasterAnwenden());
-        rasterEinrasten = new javafx.scene.control.CheckMenuItem("Am Raster einrasten");
+        rasterEinrasten = new javafx.scene.control.CheckMenuItem("Am Raster ein_rasten");
         rasterEinrasten.setAccelerator(new KeyCodeCombination(KeyCode.G,
                 KeyCombination.SHORTCUT_DOWN, KeyCombination.SHIFT_DOWN));
         rasterEinrasten.setOnAction(e -> rasterAnwenden());
-        Menu ansichtMenue = new Menu("Ansicht");
+        // NEU (Oberfläche 1A): dunkles Design, wird gespeichert
+        javafx.scene.control.CheckMenuItem dunkel = new javafx.scene.control.CheckMenuItem("_Dunkles Design");
+        dunkel.setSelected(Einstellungen.DESIGN_DUNKEL.equals(einstellungen.design()));
+        dunkel.setOnAction(e -> {
+            einstellungen.setDesign(dunkel.isSelected() ? Einstellungen.DESIGN_DUNKEL : Einstellungen.DESIGN_HELL);
+            designAnwenden(dunkel.isSelected());
+        });
+        Menu ansichtMenue = new Menu("_Ansicht");
         ansichtMenue.getItems().addAll(vergroessern, verkleinern, hundert, einpassen,
-                new SeparatorMenuItem(), anordnen, new SeparatorMenuItem(), rasterZeigen, rasterEinrasten);
+                new SeparatorMenuItem(), anordnen, new SeparatorMenuItem(), rasterZeigen, rasterEinrasten,
+                new SeparatorMenuItem(), dunkel);
 
         // NEU (UML-Code-Abgleich): Menü „Code“
-        MenuItem erzeugen = new MenuItem("Java-Code erzeugen …");
+        MenuItem erzeugen = new MenuItem("Java-Code _erzeugen …");
         erzeugen.setOnAction(e -> codeErzeugen());
-        MenuItem importieren = new MenuItem("Aus Java-Code importieren …");
+        MenuItem importieren = new MenuItem("Aus Java-Code _importieren …");
         importieren.setOnAction(e -> codeImportieren());
-        MenuItem abgleichen = new MenuItem("Mit Code abgleichen …");
+        MenuItem abgleichen = new MenuItem("Mit Code _abgleichen …");
         abgleichen.setOnAction(e -> codeAbgleichen());
-        MenuItem anleitung = new MenuItem("Kurzanleitung");
+        MenuItem anleitung = new MenuItem("_Kurzanleitung");
         anleitung.setOnAction(e -> CodeDialoge.bericht(stage, "Code – Kurzanleitung",
                 "So arbeiten UML und Java-Code zusammen", CodeDialoge.ANLEITUNG));
-        Menu code = new Menu("Code");
+        Menu code = new Menu("_Code");
         code.getItems().addAll(erzeugen, importieren, abgleichen, new SeparatorMenuItem(), anleitung);
 
         // NEU (Punkt 3): Menü „Hilfe“
-        MenuItem handbuch = new MenuItem("Handbuch");
+        MenuItem handbuch = new MenuItem("_Handbuch");
         handbuch.setAccelerator(new KeyCodeCombination(KeyCode.F1));
         handbuch.setOnAction(e -> hilfeZeigen());
-        MenuItem kuerzel = new MenuItem("Tastenkürzel");
+        MenuItem kuerzel = new MenuItem("_Tastenkürzel");
         kuerzel.setOnAction(e -> CodeDialoge.bericht(stage, "Tastenkürzel", "Alle Tastenkürzel",
                 Hilfe.tastenText()));
-        MenuItem codeHilfe = new MenuItem("Code – Kurzanleitung");
+        MenuItem codeHilfe = new MenuItem("_Code – Kurzanleitung");
         codeHilfe.setOnAction(e -> CodeDialoge.bericht(stage, "Code – Kurzanleitung",
                 "So arbeiten UML und Java-Code zusammen", CodeDialoge.ANLEITUNG));
-        MenuItem ueber = new MenuItem("Über UMLStudio");
+        MenuItem ueber = new MenuItem("Ü_ber UMLStudio");
         ueber.setOnAction(e -> CodeDialoge.bericht(stage, "Über UMLStudio", TITEL + " " + VERSION,
                 "UMLStudio – UML-Klassendiagramme mit Java-Code-Abgleich.\n"
                         + "Von Rashid Hosseini, teilweise mit KI-Unterstützung entwickelt.\n"
                         + "Lizenz: MIT (siehe Datei LICENSE)."));
-        Menu hilfe = new Menu("Hilfe");
-        hilfe.getItems().addAll(handbuch, kuerzel, codeHilfe, new SeparatorMenuItem(), ueber);
+        MenuItem einfuehrung = new MenuItem("_Einführung zeigen");
+        einfuehrung.setOnAction(e -> einfuehrungZeigen());
+        Menu hilfe = new Menu("_Hilfe");
+        hilfe.getItems().addAll(handbuch, einfuehrung, kuerzel, codeHilfe, new SeparatorMenuItem(), ueber);
 
         // NEU (Punkt 7): Menü „Diagramm“ für mehrere Diagramme im Projekt
-        MenuItem diagrammNeuEintrag = new MenuItem("Neues Diagramm …");
+        MenuItem diagrammNeuEintrag = new MenuItem("_Neues Diagramm …");
         diagrammNeuEintrag.setAccelerator(new KeyCodeCombination(KeyCode.T, KeyCombination.SHORTCUT_DOWN));
         diagrammNeuEintrag.setOnAction(e -> diagrammNeu());
-        MenuItem diagrammUmbenennenEintrag = new MenuItem("Umbenennen …");
+        MenuItem diagrammUmbenennenEintrag = new MenuItem("_Umbenennen …");
         diagrammUmbenennenEintrag.setOnAction(e -> diagrammUmbenennen());
-        MenuItem diagrammLoeschenEintrag = new MenuItem("Löschen …");
+        MenuItem diagrammLoeschenEintrag = new MenuItem("_Löschen …");
         diagrammLoeschenEintrag.setOnAction(e -> diagrammLoeschen());
-        MenuItem naechstes = new MenuItem("Nächstes Diagramm");
+        MenuItem naechstes = new MenuItem("Nä_chstes Diagramm");
         naechstes.setAccelerator(new KeyCodeCombination(KeyCode.PAGE_DOWN, KeyCombination.SHORTCUT_DOWN));
         naechstes.setOnAction(e -> diagrammWechseln(1));
-        MenuItem voriges = new MenuItem("Voriges Diagramm");
+        MenuItem voriges = new MenuItem("V_origes Diagramm");
         voriges.setAccelerator(new KeyCodeCombination(KeyCode.PAGE_UP, KeyCombination.SHORTCUT_DOWN));
         voriges.setOnAction(e -> diagrammWechseln(-1));
-        Menu diagrammMenue = new Menu("Diagramm");
+        MenuItem pruefenEintrag = new MenuItem("_Prüfen …");
+        pruefenEintrag.setOnAction(e -> PruefDialog.anzeigen(stage, controller.getDiagram()));
+        Menu diagrammMenue = new Menu("D_iagramm");
         diagrammMenue.getItems().addAll(diagrammNeuEintrag, diagrammUmbenennenEintrag, diagrammLoeschenEintrag,
-                new SeparatorMenuItem(), naechstes, voriges);
+                new SeparatorMenuItem(), pruefenEintrag, new SeparatorMenuItem(), naechstes, voriges);
 
-        return new MenuBar(datei, bearbeiten, ansichtMenue, diagrammMenue, export, code, hilfe);
+        return new MenuBar(datei, bearbeiten, ansichtMenue, diagrammMenue, code, hilfe);
     }
 
     /** NEU (Punkt 7): blättert durch die Diagramme. */
@@ -645,14 +878,14 @@ public class UmlStudioApp extends Application {
             suchIndex = -1;
         }
         if (treffer.isEmpty()) {
-            status.setText("Suche: „" + text + "“ nicht gefunden.");
+            statusMelden("Suche: „" + text + "“ nicht gefunden.", true);
             return;
         }
         suchIndex = KlassenSuche.naechster(suchIndex, treffer.size());
         KlassenSuche.Treffer t = treffer.get(suchIndex);
         controller.auswaehlen(t.element());
         ansicht.zeigen(t.element());
-        status.setText("Suche: " + (suchIndex + 1) + " von " + treffer.size() + " – " + t.element().getName()
+        statusLeiste.setTipp("Suche: " + (suchIndex + 1) + " von " + treffer.size() + " – " + t.element().getName()
                 + " (" + t.grund() + "). Enter oder F3 = nächster Treffer.");
     }
 
@@ -1015,6 +1248,7 @@ public class UmlStudioApp extends Application {
             autosaveVersion = sitzung.gesamtVersion();
             autosave.loeschen(); // Datei ist jetzt sicher gespeichert
             titelAktualisieren();
+            statusMelden("Gespeichert: " + gespeichert.getFileName(), false);
             return true;
         } catch (ProjektDateiException ex) {
             fehler("Speichern fehlgeschlagen", ex.getMessage());
@@ -1071,9 +1305,9 @@ public class UmlStudioApp extends Application {
             Path ziel = PngExporter.speichern(
                     (int) bild.getWidth(), (int) bild.getHeight(),
                     DiagramView.pixel(bild), f.toPath());
-            info("PNG exportiert", ziel.toString());
+            statusMelden("PNG-Bild gespeichert: " + ziel, false);
         } catch (IOException | RuntimeException ex) {
-            fehler("PNG-Export fehlgeschlagen", ex.getMessage());
+            fehler("PNG-Export fehlgeschlagen", FehlerText.kurz(ex));
         }
     }
 
@@ -1086,9 +1320,9 @@ public class UmlStudioApp extends Application {
         }
         try {
             Path ziel = SvgExporter.speichern(controller.getDiagram(), f.toPath());
-            info("SVG exportiert", ziel.toString());
+            statusMelden("SVG-Grafik gespeichert: " + ziel, false);
         } catch (IOException ex) {
-            fehler("SVG-Export fehlgeschlagen", ex.getMessage());
+            fehler("SVG-Export fehlgeschlagen", FehlerText.kurz(ex));
         }
     }
 
@@ -1146,8 +1380,8 @@ public class UmlStudioApp extends Application {
                 a.setHeaderText("Automatische Sicherung fehlgeschlagen");
                 a.show(); // show statt showAndWait: läuft in einer Animation
             }
-            if (status != null) {
-                status.setText("Automatische Sicherung fehlgeschlagen – bitte selbst speichern.");
+            if (statusLeiste != null) {
+                statusMelden("Automatische Sicherung fehlgeschlagen – bitte selbst speichern.", true);
             }
         }
     }
@@ -1294,6 +1528,7 @@ public class UmlStudioApp extends Application {
             case ZOOM_MINUS -> zoomVerkleinern();
             case ZOOM_EINPASSEN -> zoomEinpassen();
             case ZOOM_100 -> zoomHundert();
+            case ABBRECHEN -> erledigt = abbrechen(); // NEU (Oberfläche 1A): Esc
             default -> erledigt = false;
         }
         if (erledigt) {

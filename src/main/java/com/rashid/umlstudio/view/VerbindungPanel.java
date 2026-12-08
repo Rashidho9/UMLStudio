@@ -38,8 +38,9 @@ public class VerbindungPanel extends VBox {
         this.controller = controller;
         setSpacing(6);
         setPadding(new Insets(10));
-        setPrefWidth(260);
         titel.setStyle("-fx-font-weight: bold;");
+        titel.setWrapText(true);
+        titel.setMinHeight(USE_PREF_SIZE);
 
         richtung.getItems().addAll("", VerbindungsDaten.RICHTUNG_ZIEL, VerbindungsDaten.RICHTUNG_QUELLE,
                 VerbindungsDaten.RICHTUNG_BEIDE, VerbindungsDaten.RICHTUNG_KEINE);
@@ -63,6 +64,20 @@ public class VerbindungPanel extends VBox {
         GridPane g = new GridPane();
         g.setHgap(6);
         g.setVgap(6);
+        // GEÄNDERT (Oberfläche 1A): Beschriftungen nie abkürzen, Felder bekommen den Rest
+        javafx.scene.layout.ColumnConstraints c0 = new javafx.scene.layout.ColumnConstraints();
+        c0.setMinWidth(USE_PREF_SIZE);
+        javafx.scene.layout.ColumnConstraints c1 = new javafx.scene.layout.ColumnConstraints();
+        c1.setHgrow(javafx.scene.layout.Priority.ALWAYS);
+        c1.setFillWidth(true);
+        g.getColumnConstraints().addAll(c0, c1);
+        richtung.setMaxWidth(Double.MAX_VALUE);
+        for (TextField t : new TextField[] { beschriftung, multQuelle, rolleQuelle, multZiel, rolleZiel }) {
+            t.setPrefColumnCount(6);
+            t.setOnAction(e -> uebernehmen()); // Enter übernimmt
+        }
+        start.setStyle("-fx-font-weight: bold; -fx-padding: 6 0 0 0;");
+        ziel.setStyle("-fx-font-weight: bold; -fx-padding: 6 0 0 0;");
         int z = 0;
         g.add(new Label("Beschriftung:"), 0, z);
         g.add(beschriftung, 1, z++);
@@ -81,6 +96,8 @@ public class VerbindungPanel extends VBox {
 
         Button uebernehmen = new Button("Übernehmen");
         uebernehmen.setMaxWidth(Double.MAX_VALUE);
+        uebernehmen.setMinWidth(USE_PREF_SIZE);
+        uebernehmen.getStyleClass().add("haupt-knopf");
         uebernehmen.setOnAction(e -> uebernehmen());
         fehler.setTextFill(Color.web("#c62828"));
         fehler.setWrapText(true);
@@ -88,7 +105,8 @@ public class VerbindungPanel extends VBox {
         Label hilfe = new Label("Tipp: Multiplizität * am Ziel ergibt im Code eine Liste. "
                 + "Die Rolle wird zum Feldnamen.");
         hilfe.setWrapText(true);
-        hilfe.setStyle("-fx-text-fill: #555555; -fx-font-size: 11px;");
+        hilfe.setMinHeight(USE_PREF_SIZE);
+        hilfe.getStyleClass().add("feld-hinweis");
 
         getChildren().addAll(titel, g, uebernehmen, fehler, hilfe);
         anzeigen(null);
@@ -105,7 +123,7 @@ public class VerbindungPanel extends VBox {
         }
         String q = controller.getDiagram().node(kante.getSourceId()).map(n -> n.getName()).orElse("?");
         String zz = controller.getDiagram().node(kante.getTargetId()).map(n -> n.getName()).orElse("?");
-        titel.setText("Verbindung (" + kante.getKind() + ")");
+        titel.setText("Typ: " + com.rashid.umlstudio.view.ui.PalettenPlan.linienName(kante.getKind()));
         start.setText("Start: " + q);
         ziel.setText("Ziel: " + zz);
         beschriftung.setText(kante.getName());

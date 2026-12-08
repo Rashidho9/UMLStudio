@@ -1,0 +1,205 @@
+/* UMLStudio – Oberfläche 1A: ruhiges, helles Design.
+   Farben als Variablen (looked-up colors), damit dunkel.css sie nur überschreiben muss. */
+.root {
+    -uml-akzent: #1e88e5;
+    -uml-akzent-hell: #e3f2fd;
+    -uml-flaeche: #f6f7f9;
+    -uml-panel: #ffffff;
+    -uml-rand: #d9dde3;
+    -uml-text: #1f2933;
+    -uml-text-leise: #5f6b7a;
+    -uml-hover: #eaf2fb;
+    -fx-base: #f3f4f6;
+    -fx-background: -uml-flaeche;
+    -fx-focus-color: -uml-akzent;
+    -fx-faint-focus-color: #1e88e522;
+    -fx-accent: -uml-akzent;
+    -fx-font-family: "Segoe UI", "Noto Sans", "Arial", sans-serif;
+    -fx-font-size: 13px;
+    -fx-text-base-color: -uml-text;
+}
+
+/* ---------- Werkzeugleiste ---------- */
+.werkzeugleiste {
+    -fx-background-color: -uml-panel;
+    -fx-border-color: transparent transparent -uml-rand transparent;
+    -fx-padding: 4 8 4 8;
+    -fx-spacing: 8;
+    -fx-alignment: center-left;
+}
+.leisten-knopf, .ueberlauf-knopf {
+    -fx-background-color: transparent;
+    -fx-background-radius: 6;
+    -fx-padding: 6;
+    -fx-cursor: hand;
+}
+.leisten-knopf:hover, .ueberlauf-knopf:hover, .ueberlauf-knopf:showing {
+    -fx-background-color: -uml-hover;
+}
+.leisten-knopf:pressed {
+    -fx-background-color: -uml-akzent-hell;
+}
+.leisten-knopf:focused, .paletten-knopf:focused {
+    -fx-background-color: -uml-hover;
+    -fx-border-color: -uml-akzent;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+}
+.leisten-knopf:disabled {
+    -fx-opacity: 0.35;
+}
+.leisten-trenner {
+    -fx-padding: 0 2 0 2;
+}
+.leisten-text {
+    -fx-text-fill: -uml-text-leise;
+}
+
+/* ---------- Symbole ---------- */
+.symbol {
+    -fx-fill: transparent;
+    -fx-stroke: -uml-text;
+}
+.symbol-gefuellt {
+    -fx-fill: -uml-text;
+    -fx-stroke: -uml-text;
+}
+.paletten-knopf:selected .symbol, .paletten-knopf:selected .symbol-gefuellt {
+    -fx-stroke: -uml-akzent;
+}
+.paletten-knopf:selected .symbol-gefuellt {
+    -fx-fill: -uml-akzent;
+}
+
+/* ---------- Palette links ---------- */
+.palette {
+    -fx-background-color: -uml-panel;
+    -fx-border-color: transparent -uml-rand transparent transparent;
+    -fx-padding: 8;
+    -fx-spacing: 2;
+}
+.paletten-titel, .bereich-titel {
+    -fx-font-size: 11px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -uml-text-leise;
+    -fx-padding: 10 4 4 4;
+}
+.paletten-knopf {
+    -fx-background-color: transparent;
+    -fx-background-radius: 6;
+    -fx-padding: 5 8 5 8;
+    -fx-alignment: center-left;
+    -fx-graphic-text-gap: 10;
+    -fx-cursor: hand;
+}
+.paletten-knopf:hover {
+    -fx-background-color: -uml-hover;
+}
+.paletten-knopf:selected {
+    -fx-background-color: -uml-akzent-hell;
+    -fx-text-fill: -uml-akzent;
+    -fx-font-weight: bold;
+}
+
+/* ---------- Rechte Seite ---------- */
+.seitenleiste {
+    -fx-background-color: -uml-panel;
+    -fx-border-color: transparent transparent transparent -uml-rand;
+}
+.seitenleiste .titled-pane > .title {
+    -fx-background-color: -uml-flaeche;
+    -fx-padding: 6 8 6 8;
+}
+.seitenleiste .titled-pane > .title > .text {
+    -fx-font-weight: bold;
+}
+.seitenleiste .titled-pane > .content {
+    -fx-background-color: -uml-panel;
+    -fx-border-color: transparent;
+}
+.feld-hinweis {
+    -fx-text-fill: -uml-text-leise;
+    -fx-font-size: 11px;
+}
+.fehler-text {
+    -fx-text-fill: #c62828;
+}
+.haupt-knopf {
+    -fx-background-color: -uml-akzent;
+    -fx-text-fill: white;
+    -fx-background-radius: 6;
+    -fx-font-weight: bold;
+    -fx-padding: 6 14 6 14;
+}
+.haupt-knopf:hover {
+    -fx-background-color: derive(-uml-akzent, -12%);
+}
+
+/* ---------- Statuszeile ---------- */
+.statuszeile {
+    -fx-background-color: -uml-panel;
+    -fx-border-color: -uml-rand transparent transparent transparent;
+    -fx-padding: 4 10 4 10;
+    -fx-spacing: 14;
+    -fx-alignment: center-left;
+}
+.status-tipp {
+    -fx-text-fill: -uml-text-leise;
+}
+.status-meldung {
+    -fx-text-fill: #2e7d32;
+    -fx-font-weight: bold;
+}
+.status-meldung-fehler {
+    -fx-text-fill: #c62828;
+    -fx-font-weight: bold;
+}
+.status-wert {
+    -fx-text-fill: -uml-text;
+}
+
+/* ---------- Startkarte ---------- */
+.startkarte {
+    -fx-background-color: -uml-panel;
+    -fx-background-radius: 12;
+    -fx-border-color: -uml-rand;
+    -fx-border-radius: 12;
+    -fx-padding: 22 26 18 26;
+    -fx-spacing: 10;
+    -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.14), 18, 0.2, 0, 4);
+}
+.startkarte-titel {
+    -fx-font-size: 20px;
+    -fx-font-weight: bold;
+}
+.startkarte-knopf {
+    -fx-background-color: -uml-flaeche;
+    -fx-border-color: -uml-rand;
+    -fx-border-radius: 8;
+    -fx-background-radius: 8;
+    -fx-padding: 10 12 10 12;
+    -fx-alignment: center-left;
+    -fx-graphic-text-gap: 10;
+    -fx-cursor: hand;
+}
+.startkarte-knopf:hover, .startkarte-knopf:focused {
+    -fx-background-color: -uml-hover;
+    -fx-border-color: -uml-akzent;
+}
+.schritt-nummer {
+    -fx-background-color: -uml-akzent;
+    -fx-background-radius: 10;
+    -fx-text-fill: white;
+    -fx-font-weight: bold;
+    -fx-min-width: 20;
+    -fx-min-height: 20;
+    -fx-alignment: center;
+}
+
+/* ---------- Zeichenfläche ---------- */
+.zeichen-scroll, .zeichen-scroll > .viewport {
+    -fx-background-color: #e9ecf0;
+}
+.tooltip {
+    -fx-font-size: 12px;
+}

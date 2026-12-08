@@ -551,15 +551,7 @@ public class DiagramView extends Pane {
             }
         }
         inhaltZeichnen(g);
-        if (diagram.getNodes().isEmpty()) {
-            // NEU (Punkt 3): Hinweis auf leerer Fläche (nur Bildschirm, nicht im Export)
-            g.setFill(Color.GRAY);
-            g.setFont(Font.font(16));
-            g.setTextAlign(TextAlignment.CENTER);
-            g.fillText("Leeres Diagramm – Rechtsklick hier oder Palette links. F1 = Hilfe",
-                    logischeBreite / 2, logischeHoehe / 3);
-            g.setTextAlign(TextAlignment.LEFT);
-        }
+        // GEÄNDERT (Oberfläche 1A): Der Hinweis für das leere Diagramm steht jetzt in der Startkarte.
 
         // NEU (Punkt 8): Anfasser und Auswahlrahmen (nur auf dem Bildschirm)
         if (ausgewaehlt != null && markiert.size() <= 1) {

@@ -1,0 +1,248 @@
+{
+  "app": "UMLStudio",
+  "formatVersion": 1,
+  "project": {
+    "name": "Beispiel Webshop",
+    "diagrams": [
+      {
+        "id": "a62af98a-2b6b-4340-a244-c492f9ffc4aa",
+        "type": "class",
+        "name": "Webshop",
+        "nodes": [
+          {
+            "id": "23c854cc-2d6f-4620-aafb-b5e466596fcf",
+            "kind": "class",
+            "x": 60.0,
+            "y": 60.0,
+            "w": 187.0,
+            "h": 108.0,
+            "name": "Kunde",
+            "parentId": null,
+            "props": {
+              "operations": [
+                "+ bestellen(): Bestellung"
+              ],
+              "attributes": [
+                "- kundennummer: int",
+                "- name: String",
+                "- email: String"
+              ]
+            }
+          },
+          {
+            "id": "82565e59-0681-4b79-bab9-ce794337419e",
+            "kind": "class",
+            "x": 440.0,
+            "y": 60.0,
+            "w": 250.0,
+            "h": 124.0,
+            "name": "Bestellung",
+            "parentId": null,
+            "props": {
+              "operations": [
+                "+ gesamtpreis(): double",
+                "+ bezahlen(art: Zahlungsart): void"
+              ],
+              "attributes": [
+                "- nummer: int",
+                "- datum: LocalDate",
+                "- status: Bestellstatus"
+              ]
+            }
+          },
+          {
+            "id": "15757c9a-659a-4339-950c-9223c5b7d4a8",
+            "kind": "class",
+            "x": 440.0,
+            "y": 340.0,
+            "w": 160.0,
+            "h": 100.0,
+            "name": "Position",
+            "parentId": null,
+            "props": {
+              "operations": [
+                "+ preis(): double"
+              ],
+              "attributes": [
+                "- menge: int"
+              ]
+            }
+          },
+          {
+            "id": "90feba06-89e5-4669-9c88-a817f767c0db",
+            "kind": "class",
+            "x": 820.0,
+            "y": 340.0,
+            "w": 173.0,
+            "h": 100.0,
+            "name": "Artikel",
+            "parentId": null,
+            "props": {
+              "attributes": [
+                "- artikelnummer: String",
+                "- name: String",
+                "- preis: double"
+              ]
+            }
+          },
+          {
+            "id": "25d8f26f-d525-4084-b351-e5326d1eefe3",
+            "kind": "enum",
+            "x": 820.0,
+            "y": 60.0,
+            "w": 140.0,
+            "h": 124.0,
+            "name": "Bestellstatus",
+            "parentId": null,
+            "props": {
+              "attributes": [
+                "OFFEN",
+                "BEZAHLT",
+                "VERSENDET",
+                "STORNIERT"
+              ]
+            }
+          },
+          {
+            "id": "79b74e25-428a-4550-bb8b-f9623d125209",
+            "kind": "interface",
+            "x": 60.0,
+            "y": 340.0,
+            "w": 250.0,
+            "h": 80.0,
+            "name": "Bezahlbar",
+            "parentId": null,
+            "props": {
+              "operations": [
+                "+ bezahlen(art: Zahlungsart): void"
+              ]
+            }
+          },
+          {
+            "id": "de1617fd-411e-45c7-aafb-2d795631ad86",
+            "kind": "enum",
+            "x": 60.0,
+            "y": 560.0,
+            "w": 140.0,
+            "h": 108.0,
+            "name": "Zahlungsart",
+            "parentId": null,
+            "props": {
+              "attributes": [
+                "RECHNUNG",
+                "PAYPAL",
+                "KREDITKARTE"
+              ]
+            }
+          },
+          {
+            "id": "721eb189-2f52-43db-b888-e3e3456f3ee3",
+            "kind": "record",
+            "x": 440.0,
+            "y": 560.0,
+            "w": 160.0,
+            "h": 92.0,
+            "name": "Rechnung",
+            "parentId": null,
+            "props": {
+              "attributes": [
+                "- nummer: int",
+                "- betrag: double"
+              ]
+            }
+          },
+          {
+            "id": "01feac79-b4e3-4d8f-b22c-1903a28fcafc",
+            "kind": "note",
+            "x": 820.0,
+            "y": 560.0,
+            "w": 140.0,
+            "h": 60.0,
+            "name": "Beispiel Webshop: frei ändern und mit „Speichern unter“ als eigene Datei sichern.",
+            "parentId": null,
+            "props": {}
+          }
+        ],
+        "edges": [
+          {
+            "id": "6b2369c1-f657-49ee-bd83-949565fda9b1",
+            "kind": "association",
+            "sourceId": "23c854cc-2d6f-4620-aafb-b5e466596fcf",
+            "targetId": "82565e59-0681-4b79-bab9-ce794337419e",
+            "name": "",
+            "props": {
+              "multQuelle": "1",
+              "multZiel": "0..*",
+              "rolleQuelle": "kunde",
+              "rolleZiel": "bestellungen"
+            }
+          },
+          {
+            "id": "34b1b770-6762-435c-8641-0abbeadd10b1",
+            "kind": "composition",
+            "sourceId": "82565e59-0681-4b79-bab9-ce794337419e",
+            "targetId": "15757c9a-659a-4339-950c-9223c5b7d4a8",
+            "name": "",
+            "props": {
+              "multQuelle": "1",
+              "multZiel": "1..*",
+              "rolleZiel": "positionen"
+            }
+          },
+          {
+            "id": "91ac2a46-8fea-41a8-8f8f-9dfce045539d",
+            "kind": "association",
+            "sourceId": "15757c9a-659a-4339-950c-9223c5b7d4a8",
+            "targetId": "90feba06-89e5-4669-9c88-a817f767c0db",
+            "name": "",
+            "props": {
+              "multQuelle": "0..*",
+              "multZiel": "1",
+              "rolleZiel": "artikel"
+            }
+          },
+          {
+            "id": "63988aa6-1068-494c-aff6-ddce12c791ee",
+            "kind": "realization",
+            "sourceId": "82565e59-0681-4b79-bab9-ce794337419e",
+            "targetId": "79b74e25-428a-4550-bb8b-f9623d125209",
+            "name": "",
+            "props": {}
+          },
+          {
+            "id": "6e4cbfb4-686e-4ecf-9d01-242ec0680981",
+            "kind": "dependency",
+            "sourceId": "82565e59-0681-4b79-bab9-ce794337419e",
+            "targetId": "25d8f26f-d525-4084-b351-e5326d1eefe3",
+            "name": "",
+            "props": {}
+          },
+          {
+            "id": "e2f583a8-6053-4f42-a077-ca2e4b5735d5",
+            "kind": "dependency",
+            "sourceId": "79b74e25-428a-4550-bb8b-f9623d125209",
+            "targetId": "de1617fd-411e-45c7-aafb-2d795631ad86",
+            "name": "",
+            "props": {}
+          },
+          {
+            "id": "6ebdc9c0-3590-463c-99ed-de36523c35ca",
+            "kind": "dependency",
+            "sourceId": "82565e59-0681-4b79-bab9-ce794337419e",
+            "targetId": "721eb189-2f52-43db-b888-e3e3456f3ee3",
+            "name": "",
+            "props": {}
+          },
+          {
+            "id": "d54ff4d4-8b4e-4060-af22-a063b2a175aa",
+            "kind": "note_link",
+            "sourceId": "01feac79-b4e3-4d8f-b22c-1903a28fcafc",
+            "targetId": "90feba06-89e5-4669-9c88-a817f767c0db",
+            "name": "",
+            "props": {}
+          }
+        ]
+      }
+    ]
+  }
+}
