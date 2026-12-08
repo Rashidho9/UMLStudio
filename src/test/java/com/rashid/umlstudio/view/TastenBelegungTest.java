@@ -68,6 +68,11 @@ class TastenBelegungTest {
         assertEquals(Befehl.WEITERSUCHEN,
                 TastenBelegung.befehl(KeyCode.F3, false, false, false, false, true));
         assertEquals(Befehl.SUCHEN, strg(KeyCode.F));
+        // Oberfläche 1A: Esc beendet das Linienwerkzeug, aber nicht im Textfeld
+        assertEquals(Befehl.ABBRECHEN,
+                TastenBelegung.befehl(KeyCode.ESCAPE, false, false, false, false, false));
+        assertEquals(Befehl.KEINER,
+                TastenBelegung.befehl(KeyCode.ESCAPE, false, false, false, false, true));
         assertEquals(Befehl.KEINER, TastenBelegung.befehl(null, true, false, false, false, false));
     }
 }

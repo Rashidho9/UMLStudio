@@ -11,7 +11,7 @@ public final class TastenBelegung {
 
     /** Alle Befehle, die über die Tastatur ausgelöst werden. */
     public enum Befehl {
-        KEINER, VERSCHIEBEN_AN, LOESCHEN, WEITERSUCHEN, SUCHEN,
+        KEINER, VERSCHIEBEN_AN, LOESCHEN, WEITERSUCHEN, SUCHEN, ABBRECHEN,
         KOPIEREN, AUSSCHNEIDEN, EINFUEGEN, DUPLIZIEREN, ALLE_AUSWAEHLEN,
         RUECKGAENGIG, WIEDERHOLEN, ZOOM_PLUS, ZOOM_MINUS, ZOOM_EINPASSEN, ZOOM_100
     }
@@ -40,6 +40,10 @@ public final class TastenBelegung {
         // Rücktaste löscht die Auswahl (nicht beim Tippen)
         if (taste == KeyCode.BACK_SPACE && !strg && !alt && !meta && !umschalt) {
             return textfeld ? Befehl.KEINER : Befehl.LOESCHEN;
+        }
+        // NEU (Oberfläche 1A): Esc beendet das Linienwerkzeug (nicht beim Tippen)
+        if (taste == KeyCode.ESCAPE && !strg && !alt && !meta && !umschalt) {
+            return textfeld ? Befehl.KEINER : Befehl.ABBRECHEN;
         }
         if (taste == KeyCode.F3) {
             return Befehl.WEITERSUCHEN;

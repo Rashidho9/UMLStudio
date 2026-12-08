@@ -92,16 +92,29 @@ public final class ProjectStore {
             throw new ProjektDateiException("Datei nicht gefunden: " + datei);
         }
 
-        Dateiinhalt inhalt;
         try (Reader r = Files.newBufferedReader(datei, StandardCharsets.UTF_8)) {
-            inhalt = GSON.fromJson(r, Dateiinhalt.class);
-        } catch (IOException | JsonParseException e) {
+            return laden(r, String.valueOf(datei.getFileName()));
+        } catch (IOException e) {
             throw new ProjektDateiException("Datei ist beschädigt oder kein gültiges JSON: "
                     + datei.getFileName(), e);
         }
+    }
+
+    /**
+     * NEU (Oberfläche 1A): lädt ein Projekt aus einem Reader, z. B. das mitgelieferte Beispiel.
+     *
+     * @param name Name für Fehlermeldungen
+     */
+    public static Project laden(Reader r, String name) throws ProjektDateiException {
+        Dateiinhalt inhalt;
+        try {
+            inhalt = GSON.fromJson(r, Dateiinhalt.class);
+        } catch (JsonParseException e) {
+            throw new ProjektDateiException("Datei ist beschädigt oder kein gültiges JSON: " + name, e);
+        }
 
         if (inhalt == null || !KENNUNG.equals(inhalt.app) || inhalt.project == null) {
-            throw new ProjektDateiException("Keine UMLStudio-Projektdatei: " + datei.getFileName());
+            throw new ProjektDateiException("Keine UMLStudio-Projektdatei: " + name);
         }
         if (inhalt.formatVersion > FORMAT_VERSION) {
             throw new ProjektDateiException("Die Datei stammt aus einer neueren UMLStudio-Version "
